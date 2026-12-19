@@ -688,7 +688,7 @@ class EVNOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required(CONF_LOAI_GIA, default=cur_loai): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=loai_options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    mode=selector.SelectSelectorMode.LIST,
                 )
             ),
             vol.Required(CONF_SO_HO, default=cur_so_ho): selector.NumberSelector(
@@ -726,7 +726,7 @@ class EVNOptionsFlowHandler(config_entries.OptionsFlow):
         options = [
             {
                 "value": ma,
-                "label": f"{cfg['ten']} — {self._tom_tat_gia(cfg)}",
+                "label": cfg["ten"],
             }
             for ma, cfg in loai_gia_map.items()
         ]
@@ -734,7 +734,7 @@ class EVNOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required("ma_loai_gia", default=default_ma): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=options,
-                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    mode=selector.SelectSelectorMode.LIST,
                 )
             ),
         })

@@ -124,7 +124,7 @@ def _load_modules():
 
     ha_selector.SelectSelector = _DummySelector
     ha_selector.SelectSelectorConfig = _DummyConfig
-    ha_selector.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown")
+    ha_selector.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown", LIST="list")
     ha_selector.TextSelector = _DummySelector
     ha_selector.TextSelectorConfig = _DummyConfig
     ha_selector.TextSelectorType = types.SimpleNamespace(TEXT="text", PASSWORD="password")
