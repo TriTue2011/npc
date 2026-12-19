@@ -124,13 +124,117 @@
     "step": {
       "init": {
         "title": "⚙️ EVN Settings",
+        "description": "Choose what to configure for your meter and electricity tariffs.",
+        "menu_options": {
+          "cong_to": "Meter settings",
+          "bieu_gia": "Edit tariff",
+          "them_loai_gia": "Add custom tariff type",
+          "cai_dat_khung_gio": "Time-of-use settings"
+        }
+      },
+      "cong_to": {
+        "title": "🔌 Meter Settings",
+        "description": "Configure the billing cycle start day, tariff type, and shared household count for this meter.",
         "data": {
-          "ngaydauky": "📅 Billing Start Day"
+          "ngaydauky": "📅 Billing Start Day",
+          "loai_gia": "💡 Tariff Type",
+          "so_ho": "🏠 Number of Households"
         },
         "data_description": {
-          "ngaydauky": "Adjust billing cycle start day"
+          "ngaydauky": "Monthly billing cycle start day (1-31)",
+          "loai_gia": "Select the electricity tariff applied to this meter",
+          "so_ho": "Shared households used to scale tiered quotas (default 1)"
+        }
+      },
+      "bieu_gia": {
+        "title": "💰 Edit Tariff",
+        "description": "Select a tariff type to view or update its current rates.",
+        "data": {
+          "ma_loai_gia": "💡 Tariff Type"
+        },
+        "data_description": {
+          "ma_loai_gia": "Shows current active rates; previous history is archived automatically on update"
+        }
+      },
+      "bieu_gia_sua": {
+        "title": "✏️ Update Tariff",
+        "description": "**Tariff:** {ten_loai}\n**Type:** {kieu_label}\n**Current:** {hien_hanh}\n\nEnter new rates and effective date; previous tariff history is kept automatically.",
+        "data": {
+          "ten": "🏷️ Tariff Name",
+          "bac_text": "📊 Tiers (upper limit:price)",
+          "gia_bt": "💵 Normal rate (VND/kWh)",
+          "gia_td": "🌙 Off-peak rate (VND/kWh)",
+          "gia_cd": "☀️ Peak rate (VND/kWh)",
+          "don_gia": "💵 Unit price (VND/kWh)",
+          "thue_phan_tram": "🧾 VAT (%)",
+          "ngay_ap_dung": "📅 Effective Date",
+          "xoa_loai_gia": "🗑️ Delete this custom tariff type"
+        },
+        "data_description": {
+          "ten": "Display name for this electricity tariff type",
+          "bac_text": "Example: 100:1901, 200:2289, 400:2894, 700:3456, :3844 (excl. VAT)",
+          "gia_bt": "Normal time-of-use unit price, excl. VAT (> 0)",
+          "gia_td": "Off-peak unit price, excl. VAT (leave blank to use normal rate)",
+          "gia_cd": "Peak unit price, excl. VAT (leave blank to use normal rate)",
+          "don_gia": "Single flat unit price, excl. VAT (> 0)",
+          "thue_phan_tram": "VAT percentage from 0 to 100 (default 8)",
+          "ngay_ap_dung": "Effective start date for the new rates (YYYY-MM-DD, DD-MM-YYYY, or DD/MM/YYYY)",
+          "xoa_loai_gia": "Enable to delete this custom tariff; meters using it will fall back to Residential"
+        }
+      },
+      "them_loai_gia": {
+        "title": "➕ Add Custom Tariff Type",
+        "description": "Enter a name and select the pricing structure for the new tariff type.",
+        "data": {
+          "ten": "🏷️ Tariff Name",
+          "kieu": "📐 Pricing Type"
+        },
+        "data_description": {
+          "ten": "Friendly name for the custom tariff type",
+          "kieu": "Choose Tiered, Time-of-use (Normal / Off-peak / Peak), or Flat rate"
+        }
+      },
+      "them_loai_gia_chi_tiet": {
+        "title": "📝 Enter New Tariff Details",
+        "description": "**New tariff:** {ten_loai}\n**Type:** {kieu_label}\n\nEnter the rates, VAT, and effective date.",
+        "data": {
+          "bac_text": "📊 Tiers (upper limit:price)",
+          "gia_bt": "💵 Normal rate (VND/kWh)",
+          "gia_td": "🌙 Off-peak rate (VND/kWh)",
+          "gia_cd": "☀️ Peak rate (VND/kWh)",
+          "don_gia": "💵 Unit price (VND/kWh)",
+          "thue_phan_tram": "🧾 VAT (%)",
+          "ngay_ap_dung": "📅 Effective Date"
+        },
+        "data_description": {
+          "bac_text": "Example: 100:1901, 200:2289, 400:2894, 700:3456, :3844 (excl. VAT)",
+          "gia_bt": "Normal time-of-use unit price, excl. VAT (> 0)",
+          "gia_td": "Off-peak unit price, excl. VAT (leave blank to use normal rate)",
+          "gia_cd": "Peak unit price, excl. VAT (leave blank to use normal rate)",
+          "don_gia": "Single flat unit price, excl. VAT (> 0)",
+          "thue_phan_tram": "VAT percentage from 0 to 100 (default 8)",
+          "ngay_ap_dung": "Effective start date (YYYY-MM-DD, DD-MM-YYYY, or DD/MM/YYYY)"
+        }
+      },
+      "cai_dat_khung_gio": {
+        "title": "🕒 Time-of-use Settings",
+        "description": "Adjust how time-of-use windows apply to multi-rate tariffs.",
+        "data": {
+          "thap_diem_chu_nhat": "🌙 Apply off-peak window on Sundays"
+        },
+        "data_description": {
+          "thap_diem_chu_nhat": "Enable to apply the 00:00–06:00 off-peak window on Sundays"
         }
       }
+    },
+    "error": {
+      "invalid_tiers": "Invalid tier string. Use format '100:1901, 200:2289, :3844' with strictly increasing limits and an unlimited final tier.",
+      "invalid_price": "Unit price must be a valid positive number.",
+      "invalid_vat": "VAT must be between 0 and 100%.",
+      "invalid_date": "Invalid date. Use YYYY-MM-DD, DD-MM-YYYY, or DD/MM/YYYY.",
+      "empty_name": "Tariff name cannot be empty.",
+      "cannot_delete_default": "Default tariff types cannot be deleted.",
+      "invalid_households": "Number of households must be an integer greater than or equal to 1."
     }
   }
 }

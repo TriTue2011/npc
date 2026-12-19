@@ -187,6 +187,13 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
                 )
             """)
 
+            # Backward-compatible schema migration for 3-frame TOU columns
+            cursor.execute("PRAGMA table_info(daily_consumption)")
+            existing_cols = {row[1] for row in cursor.fetchall()}
+            for col in ("kwh_bt", "kwh_td", "kwh_cd"):
+                if col not in existing_cols:
+                    cursor.execute(f"ALTER TABLE daily_consumption ADD COLUMN {col} REAL")
+
             # API returns data from newest to oldest (index 0 is newest)
             # But we need to process from oldest to newest to calculate daily consumption
             # So reverse the list first, then sort by date to be safe
@@ -256,21 +263,56 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
                         )
                         dien_tieu_thu = None
 
+                # Trích 3 khung giờ chỉ khi bản ghi có TD/CD (tránh nhầm SPC 1 giá
+                # vốn chỉ có dSanLuongBT)
+                has_tou = any(
+                    record.get(k) is not None
+                    for k in ("TD", "CD", "dSanLuongTD", "dSanLuongCD")
+                )
+                if has_tou:
+                    raw_bt = (
+                        record.get("BT")
+                        if record.get("BT") is not None
+                        else record.get("dSanLuongBT")
+                    )
+                    raw_td = (
+                        record.get("TD")
+                        if record.get("TD") is not None
+                        else record.get("dSanLuongTD")
+                    )
+                    raw_cd = (
+                        record.get("CD")
+                        if record.get("CD") is not None
+                        else record.get("dSanLuongCD")
+                    )
+                    kwh_bt = self._parse_float(raw_bt)
+                    kwh_td = self._parse_float(raw_td)
+                    kwh_cd = self._parse_float(raw_cd)
+                    if kwh_td is None and kwh_cd is None:
+                        kwh_bt = None
+                else:
+                    kwh_bt = None
+                    kwh_td = None
+                    kwh_cd = None
+
                 # COALESCE: không ghi đè giá trị đã có bằng NULL. Cần thiết vì
                 # ngày đầu mỗi cửa sổ làm mới không có ngày liền trước để tính
                 # sản lượng (NPC/HN/CPC chỉ trả chỉ số), và vì bản ghi gộp
                 # nhiều ngày của SPC không có chỉ số chốt.
                 cursor.execute("""
                     INSERT INTO daily_consumption
-                    (userevn, ngay, chi_so, dien_tieu_thu_kwh)
-                    VALUES (?, ?, ?, ?)
+                    (userevn, ngay, chi_so, dien_tieu_thu_kwh, kwh_bt, kwh_td, kwh_cd)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(userevn, ngay) DO UPDATE SET
                         chi_so = COALESCE(excluded.chi_so, daily_consumption.chi_so),
                         dien_tieu_thu_kwh = COALESCE(
                             excluded.dien_tieu_thu_kwh,
                             daily_consumption.dien_tieu_thu_kwh
-                        )
-                """, (self.customer_id, ngay, chi_so, dien_tieu_thu))
+                        ),
+                        kwh_bt = COALESCE(excluded.kwh_bt, daily_consumption.kwh_bt),
+                        kwh_td = COALESCE(excluded.kwh_td, daily_consumption.kwh_td),
+                        kwh_cd = COALESCE(excluded.kwh_cd, daily_consumption.kwh_cd)
+                """, (self.customer_id, ngay, chi_so, dien_tieu_thu, kwh_bt, kwh_td, kwh_cd))
                 
                 prev_chi_so = chi_so
                 prev_ngay = ngay

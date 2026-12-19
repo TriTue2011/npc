@@ -124,13 +124,117 @@
     "step": {
       "init": {
         "title": "⚙️ Cài đặt EVN",
+        "description": "Chọn mục cần cấu hình cho công tơ và biểu giá điện.",
+        "menu_options": {
+          "cong_to": "Cài đặt công tơ",
+          "bieu_gia": "Chỉnh sửa biểu giá",
+          "them_loai_gia": "Thêm loại giá tùy chỉnh",
+          "cai_dat_khung_gio": "Cài đặt khung giờ"
+        }
+      },
+      "cong_to": {
+        "title": "🔌 Cài đặt công tơ",
+        "description": "Cấu hình chu kỳ chốt số, loại giá điện áp dụng và số hộ dùng chung cho công tơ này.",
         "data": {
-          "ngaydauky": "📅 Ngày đầu kỳ hóa đơn"
+          "ngaydauky": "📅 Ngày đầu kỳ hóa đơn",
+          "loai_gia": "💡 Loại giá điện",
+          "so_ho": "🏠 Số hộ dùng chung"
         },
         "data_description": {
-          "ngaydauky": "Điều chỉnh ngày bắt đầu chu kỳ thanh toán"
+          "ngaydauky": "Ngày bắt đầu chu kỳ thanh toán hàng tháng (1-31)",
+          "loai_gia": "Chọn loại giá điện áp dụng cho công tơ này",
+          "so_ho": "Số hộ dùng chung để nhân định mức bậc thang (mặc định 1)"
+        }
+      },
+      "bieu_gia": {
+        "title": "💰 Chỉnh sửa biểu giá",
+        "description": "Chọn loại giá điện cần xem hoặc cập nhật giá hiện hành.",
+        "data": {
+          "ma_loai_gia": "💡 Loại giá điện"
+        },
+        "data_description": {
+          "ma_loai_gia": "Hiển thị giá hiện hành của từng loại; lịch sử cũ được tự động lưu khi cập nhật"
+        }
+      },
+      "bieu_gia_sua": {
+        "title": "✏️ Cập nhật biểu giá",
+        "description": "**Loại giá:** {ten_loai}\n**Kiểu tính:** {kieu_label}\n**Hiện hành:** {hien_hanh}\n\nNhập giá mới và ngày áp dụng; hệ thống tự giữ lại lịch sử biểu giá cũ.",
+        "data": {
+          "ten": "🏷️ Tên loại giá",
+          "bac_text": "📊 Các bậc thang (cận trên:đơn giá)",
+          "gia_bt": "💵 Giá giờ bình thường (đ/kWh)",
+          "gia_td": "🌙 Giá giờ thấp điểm (đ/kWh)",
+          "gia_cd": "☀️ Giá giờ cao điểm (đ/kWh)",
+          "don_gia": "💵 Đơn giá (đ/kWh)",
+          "thue_phan_tram": "🧾 Thuế GTGT (%)",
+          "ngay_ap_dung": "📅 Ngày áp dụng",
+          "xoa_loai_gia": "🗑️ Xóa loại giá tùy chỉnh này"
+        },
+        "data_description": {
+          "ten": "Tên hiển thị của loại giá điện",
+          "bac_text": "Ví dụ: 100:1901, 200:2289, 400:2894, 700:3456, :3844 (chưa VAT)",
+          "gia_bt": "Đơn giá giờ bình thường, chưa VAT (> 0)",
+          "gia_td": "Đơn giá giờ thấp điểm, chưa VAT (để trống nếu dùng giá bình thường)",
+          "gia_cd": "Đơn giá giờ cao điểm, chưa VAT (để trống nếu dùng giá bình thường)",
+          "don_gia": "Đơn giá duy nhất, chưa VAT (> 0)",
+          "thue_phan_tram": "Phần trăm thuế GTGT từ 0 đến 100 (mặc định 8)",
+          "ngay_ap_dung": "Ngày bắt đầu áp dụng giá mới (YYYY-MM-DD, DD-MM-YYYY hoặc DD/MM/YYYY)",
+          "xoa_loai_gia": "Bật để xóa loại giá tùy chỉnh; công tơ đang dùng sẽ chuyển về Sinh hoạt"
+        }
+      },
+      "them_loai_gia": {
+        "title": "➕ Thêm loại giá tùy chỉnh",
+        "description": "Nhập tên và chọn kiểu tính tiền cho loại giá điện mới.",
+        "data": {
+          "ten": "🏷️ Tên loại giá",
+          "kieu": "📐 Kiểu tính tiền"
+        },
+        "data_description": {
+          "ten": "Tên gợi nhớ cho loại giá tùy chỉnh",
+          "kieu": "Chọn Bậc thang, Khung giờ (BT / TĐ / CĐ) hoặc Một đơn giá"
+        }
+      },
+      "them_loai_gia_chi_tiet": {
+        "title": "📝 Nhập chi tiết loại giá mới",
+        "description": "**Loại giá mới:** {ten_loai}\n**Kiểu tính:** {kieu_label}\n\nNhập mức giá, thuế GTGT và ngày bắt đầu áp dụng.",
+        "data": {
+          "bac_text": "📊 Các bậc thang (cận trên:đơn giá)",
+          "gia_bt": "💵 Giá giờ bình thường (đ/kWh)",
+          "gia_td": "🌙 Giá giờ thấp điểm (đ/kWh)",
+          "gia_cd": "☀️ Giá giờ cao điểm (đ/kWh)",
+          "don_gia": "💵 Đơn giá (đ/kWh)",
+          "thue_phan_tram": "🧾 Thuế GTGT (%)",
+          "ngay_ap_dung": "📅 Ngày áp dụng"
+        },
+        "data_description": {
+          "bac_text": "Ví dụ: 100:1901, 200:2289, 400:2894, 700:3456, :3844 (chưa VAT)",
+          "gia_bt": "Đơn giá giờ bình thường, chưa VAT (> 0)",
+          "gia_td": "Đơn giá giờ thấp điểm, chưa VAT (để trống nếu dùng giá bình thường)",
+          "gia_cd": "Đơn giá giờ cao điểm, chưa VAT (để trống nếu dùng giá bình thường)",
+          "don_gia": "Đơn giá duy nhất, chưa VAT (> 0)",
+          "thue_phan_tram": "Phần trăm thuế GTGT từ 0 đến 100 (mặc định 8)",
+          "ngay_ap_dung": "Ngày bắt đầu áp dụng (YYYY-MM-DD, DD-MM-YYYY hoặc DD/MM/YYYY)"
+        }
+      },
+      "cai_dat_khung_gio": {
+        "title": "🕒 Cài đặt khung giờ",
+        "description": "Tùy chỉnh cách tính khung giờ áp dụng cho các biểu giá theo thời gian.",
+        "data": {
+          "thap_diem_chu_nhat": "🌙 Tính khung giờ thấp điểm vào Chủ nhật"
+        },
+        "data_description": {
+          "thap_diem_chu_nhat": "Bật để áp dụng khung giờ thấp điểm 00:00–06:00 vào Chủ nhật"
         }
       }
+    },
+    "error": {
+      "invalid_tiers": "Chuỗi bậc thang không hợp lệ. Dùng dạng '100:1901, 200:2289, :3844' với mốc tăng dần và bậc cuối không giới hạn.",
+      "invalid_price": "Đơn giá phải là số dương hợp lệ.",
+      "invalid_vat": "Thuế GTGT phải nằm trong khoảng 0 đến 100%.",
+      "invalid_date": "Ngày không hợp lệ. Dùng định dạng YYYY-MM-DD, DD-MM-YYYY hoặc DD/MM/YYYY.",
+      "empty_name": "Tên loại giá không được để trống.",
+      "cannot_delete_default": "Không thể xóa loại giá mặc định.",
+      "invalid_households": "Số hộ dùng chung phải là số nguyên lớn hơn hoặc bằng 1."
     }
   }
 }

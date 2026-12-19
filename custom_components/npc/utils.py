@@ -1,7 +1,18 @@
 import logging
+import re
 import sqlite3
-from datetime import datetime, timedelta
-from .const import DOMAIN
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from .const import (
+    BIEU_GIA_DIEN,
+    BIEU_GIA_MAC_DINH,
+    DOMAIN,
+    KHUNG_GIO_MAC_DINH,
+    KIEU_BAC_THANG,
+    KIEU_DON_GIA,
+    KIEU_KHUNG_GIO,
+    THUE_GTGT_MAC_DINH,
+)
 
 _LOGGER = logging.getLogger(__name__)
 DB_PATH = "/config/evnvn/evndata.db"
@@ -59,31 +70,861 @@ def tinhngaydauky(ngaydauky, today=None):
     prev_end_ky = start - timedelta(days=1)
     return start, end, end_ky, prev_end_ky
 
-# Hàm tính tiền điện bậc thang
+# Hàm tính tiền điện sinh hoạt bậc thang (hỗ trợ chọn/chia biểu giá theo ngày)
 # Trả về: tổng tiền đã gồm thuế, dict chi tiết
 
 
-def tinhtiendien(kwh):
-    if kwh is None or kwh <= 0:
-        return None, {}
-    tiers = [
-        {"limit": 50, "price": 1984}, {"limit": 50, "price": 2050}, {"limit": 100, "price": 2380},
-        {"limit": 100, "price": 2998}, {"limit": 100, "price": 3350}, {"limit": float("inf"), "price": 3460}
-    ]
-    total_cost = 0
-    remaining_kwh = kwh
-    tier_details = []
-    for i, tier in enumerate(tiers, 1):
-        kwh_in_tier = min(remaining_kwh, tier["limit"])
-        cost = kwh_in_tier * tier["price"]
-        total_cost += cost
-        tier_details.append({f"Bậc thang {i}": {"VNĐ/kWh": tier["price"], "kWh": kwh_in_tier, "Tính Tiền": cost}})
-        remaining_kwh -= kwh_in_tier
-        if remaining_kwh <= 0:
+def _chuan_hoa_ngay(value):
+    """Chuyển date, datetime hoặc chuỗi ngày phổ biến về datetime.date."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        s10 = s[:10]
+        for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(s10, fmt).date()
+            except ValueError:
+                continue
+        _LOGGER.warning("Không parse được ngày tính tiền điện: %r", value)
+        return None
+    _LOGGER.warning("Kiểu ngày không hợp lệ khi tính tiền điện: %r", type(value).__name__)
+    return None
+
+
+def _lam_tron_nguyen(value):
+    """Làm tròn số Decimal tới số nguyên gần nhất theo ROUND_HALF_UP."""
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _sap_xep_bang_bieu(bang_bieu):
+    """Sắp xếp bảng biểu tăng dần theo ngày hiệu lực (tu_ngay=None đứng đầu)."""
+    ket_qua = []
+    for muc in bang_bieu:
+        raw_tu_ngay = muc.get("tu_ngay")
+        ngay_hl = _chuan_hoa_ngay(raw_tu_ngay)
+        if ngay_hl is None and raw_tu_ngay is not None:
+            if not (isinstance(raw_tu_ngay, str) and not raw_tu_ngay.strip()):
+                raise ValueError(f"Ngày hiệu lực biểu giá không hợp lệ: {raw_tu_ngay!r}")
+        ket_qua.append((ngay_hl, muc))
+    ket_qua.sort(key=lambda item: (item[0] is not None, item[0] or date.min))
+    return ket_qua
+
+
+def _chia_giai_doan(tu_ngay, den_ngay, bang_bieu):
+    """Tách khoảng [tu_ngay, den_ngay] theo ngày hiệu lực trong bang_bieu."""
+    da_sap = _sap_xep_bang_bieu(bang_bieu)
+    if not da_sap:
+        raise ValueError("Bảng biểu giá điện trống")
+
+    # Tìm biểu đang có hiệu lực tại tu_ngay
+    idx_hien_tai = 0
+    for i, (ngay_hl, _) in enumerate(da_sap):
+        if ngay_hl is None or ngay_hl <= tu_ngay:
+            idx_hien_tai = i
+        else:
             break
-    tax = total_cost * 0.08
-    total_with_tax = total_cost + tax
-    return total_with_tax, {"Tiền trước thuế": total_cost, "Thuế 8%": tax, "Chi tiết bậc thang": tier_details}
+
+    giai_doan = []
+    cur = tu_ngay
+    for i in range(idx_hien_tai + 1, len(da_sap)):
+        ngay_hl, _ = da_sap[i]
+        if ngay_hl is None or ngay_hl <= cur:
+            idx_hien_tai = i
+            continue
+        if ngay_hl > den_ngay:
+            break
+        seg_end = ngay_hl - timedelta(days=1)
+        giai_doan.append((cur, seg_end, da_sap[idx_hien_tai][1]))
+        cur = ngay_hl
+        idx_hien_tai = i
+
+    giai_doan.append((cur, den_ngay, da_sap[idx_hien_tai][1]))
+    return giai_doan
+
+
+def _so_sach(val):
+    """Trả int nếu giá trị là số nguyên, ngược lại trả float."""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, int):
+        return val
+    if isinstance(val, Decimal):
+        if val == val.to_integral_value():
+            return int(val)
+        return float(val)
+    if isinstance(val, float):
+        if val.is_integer():
+            return int(val)
+        return val
+    return val
+
+
+def _to_decimal_non_neg(value):
+    """Chuyển số >= 0 hữu hạn về Decimal; trả None nếu không hợp lệ."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        dec = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not dec.is_finite() or dec < Decimal("0"):
+        return None
+    return dec
+
+
+def parse_chuoi_bac_thang(text: str) -> list:
+    """Parse chuỗi bậc thang dạng '100:1901, 200:2289, :3844' về list (độ rộng, đơn giá)."""
+    if not isinstance(text, str):
+        raise ValueError("Chuỗi bậc thang phải là kiểu str")
+    raw = text.strip()
+    if not raw:
+        raise ValueError("Chuỗi bậc thang không được rỗng")
+
+    parts = [p.strip() for p in re.split(r"[,;\n]+", raw) if p.strip()]
+    if not parts:
+        raise ValueError("Chuỗi bậc thang không có mục hợp lệ")
+
+    bac_list = []
+    prev_moc = 0
+    seen_unlimited = False
+
+    for part in parts:
+        if part.count(":") != 1:
+            raise ValueError(f"Mục bậc thang phải có đúng 1 dấu ':': {part!r}")
+        if seen_unlimited:
+            raise ValueError("Không được có mục nào đứng sau bậc không giới hạn")
+
+        limit_str, price_str = (s.strip() for s in part.split(":", 1))
+        if not price_str or not re.fullmatch(r"\d+(?:\.\d+)?", price_str):
+            raise ValueError(f"Đơn giá không hợp lệ: {price_str!r}")
+        try:
+            price_dec = Decimal(price_str)
+        except InvalidOperation as exc:
+            raise ValueError(f"Đơn giá không hợp lệ: {price_str!r}") from exc
+        if not price_dec.is_finite() or price_dec <= Decimal("0"):
+            raise ValueError(f"Đơn giá phải lớn hơn 0: {price_str!r}")
+        price = _so_sach(price_dec)
+
+        if limit_str == "":
+            seen_unlimited = True
+            bac_list.append((None, price))
+        else:
+            if not re.fullmatch(r"\d+", limit_str):
+                raise ValueError(f"Mốc kWh phải là số nguyên dương: {limit_str!r}")
+            moc = int(limit_str)
+            if moc <= 0:
+                raise ValueError(f"Mốc kWh phải lớn hơn 0: {moc}")
+            if moc <= prev_moc:
+                raise ValueError(f"Mốc kWh phải tăng dần nghiêm ngặt: {moc} <= {prev_moc}")
+            bac_list.append((moc - prev_moc, price))
+            prev_moc = moc
+
+    if not seen_unlimited:
+        raise ValueError("Bậc cuối cùng bắt buộc phải không giới hạn (dạng ':đơn_giá')")
+
+    return bac_list
+
+
+def format_chuoi_bac_thang(bac_list) -> str:
+    """Chuyển list (độ rộng, đơn giá) thành chuỗi cận trên tích lũy."""
+    parts = []
+    cumulative = 0
+    for limit, price in bac_list:
+        price_str = str(_so_sach(Decimal(str(price))))
+
+        if limit is None:
+            parts.append(f":{price_str}")
+        else:
+            cumulative += int(limit)
+            parts.append(f"{cumulative}:{price_str}")
+    return ", ".join(parts)
+
+
+def _parse_hhmm(hhmm: str) -> time:
+    hh, mm = hhmm.split(":", 1)
+    return time(int(hh), int(mm))
+
+
+def _gio_trong_khoang(t: time, start_t: time, end_t: time) -> bool:
+    if start_t <= end_t:
+        return start_t <= t < end_t
+    return t >= start_t or t < end_t
+
+
+def xac_dinh_khung_gio(dt, thap_diem_chu_nhat: bool = True) -> str:
+    """Xác định khung giờ điện ('td', 'cd', 'bt') theo QĐ 963/QĐ-BCT."""
+    is_sunday = False
+    if isinstance(dt, str):
+        s = dt.strip()
+        if not s:
+            raise ValueError("Thời điểm rỗng")
+        iso_s = s[:-1] + "+00:00" if s.endswith("Z") else s
+        try:
+            parsed_dt = datetime.fromisoformat(iso_s)
+            t = parsed_dt.time()
+            is_sunday = parsed_dt.weekday() == 6
+        except ValueError:
+            try:
+                t = time.fromisoformat(s)
+            except ValueError as exc:
+                raise ValueError(f"Không parse được thời điểm: {dt!r}") from exc
+    elif isinstance(dt, datetime):
+        t = dt.time()
+        is_sunday = dt.weekday() == 6
+    elif isinstance(dt, time):
+        t = dt
+        is_sunday = False
+    else:
+        raise ValueError(f"Kiểu thời điểm không hợp lệ: {type(dt).__name__}")
+
+    td_start = _parse_hhmm(KHUNG_GIO_MAC_DINH["thap_diem"][0])
+    td_end = _parse_hhmm(KHUNG_GIO_MAC_DINH["thap_diem"][1])
+    cd_start = _parse_hhmm(KHUNG_GIO_MAC_DINH["cao_diem"][0])
+    cd_end = _parse_hhmm(KHUNG_GIO_MAC_DINH["cao_diem"][1])
+
+    if _gio_trong_khoang(t, td_start, td_end) and (thap_diem_chu_nhat or not is_sunday):
+        return "td"
+    if not is_sunday and _gio_trong_khoang(t, cd_start, cd_end):
+        return "cd"
+    return "bt"
+
+
+def _chuan_hoa_san_luong_khung_gio(san_luong_khung_gio):
+    """Chuẩn hóa dict {'bt', 'td', 'cd'} về tuple Decimal hoặc None nếu không hợp lệ."""
+    if not isinstance(san_luong_khung_gio, dict):
+        return None
+    has_value = False
+    vals = {}
+    for key in ("bt", "td", "cd"):
+        raw = san_luong_khung_gio.get(key)
+        if raw is None:
+            vals[key] = Decimal("0")
+        else:
+            dec = _to_decimal_non_neg(raw)
+            if dec is None:
+                return None
+            vals[key] = dec
+            has_value = True
+    total = vals["bt"] + vals["td"] + vals["cd"]
+    if not has_value or total <= Decimal("0"):
+        return None
+    return vals
+
+
+def _tinh_theo_bac(kwh, bac_list):
+    """Tính tiền trước thuế và chi tiết từng bậc từ danh sách (định mức, đơn giá)."""
+    total_cost = Decimal("0")
+    remaining_kwh = Decimal(str(kwh))
+    tier_details = []
+    for i, (limit, price) in enumerate(bac_list, 1):
+        price_dec = Decimal(str(price))
+        if limit is None:
+            kwh_in_tier = remaining_kwh
+        else:
+            kwh_in_tier = min(remaining_kwh, Decimal(str(limit)))
+        cost_dec = kwh_in_tier * price_dec
+        total_cost += cost_dec
+        tier_details.append({
+            f"Bậc thang {i}": {
+                "Định mức": limit,
+                "VNĐ/kWh": _so_sach(price_dec),
+                "kWh": _so_sach(kwh_in_tier),
+                "Tính Tiền": _so_sach(cost_dec),
+            }
+        })
+        remaining_kwh -= kwh_in_tier
+        if remaining_kwh <= Decimal("1e-9"):
+            break
+    return _so_sach(total_cost), tier_details
+
+
+def _tinh_theo_khung_gio(kwh, phien_ban, san_luong_khung_gio=None):
+    """Tính tiền trước thuế theo 3 khung giờ (bt/td/cd), fallback về giá bt nếu thiếu."""
+    gia_bt = phien_ban.get("bt")
+    if gia_bt is None:
+        gia_bt = phien_ban.get("don_gia")
+    if gia_bt is None:
+        raise ValueError("Phiên bản biểu giá khung giờ thiếu đơn giá bình thường")
+    gia_td = phien_ban.get("td")
+    gia_cd = phien_ban.get("cd")
+    gia_bt_dec = Decimal(str(gia_bt))
+    gia_td_dec = Decimal(str(gia_td)) if gia_td is not None else gia_bt_dec
+    gia_cd_dec = Decimal(str(gia_cd)) if gia_cd is not None else gia_bt_dec
+
+    tou_vals = _chuan_hoa_san_luong_khung_gio(san_luong_khung_gio)
+    if tou_vals is None:
+        kwh_dec = Decimal(str(kwh))
+        cost_dec = kwh_dec * gia_bt_dec
+        return _so_sach(cost_dec), {
+            "Bình thường": {
+                "kWh": _so_sach(kwh_dec),
+                "VNĐ/kWh": _so_sach(gia_bt_dec),
+                "Tính Tiền": _so_sach(cost_dec),
+            }
+        }
+
+    frames = (
+        ("bt", "Bình thường", tou_vals["bt"], gia_bt_dec, False),
+        ("td", "Thấp điểm", tou_vals["td"], gia_td_dec, gia_td is None and tou_vals["td"] > Decimal("0")),
+        ("cd", "Cao điểm", tou_vals["cd"], gia_cd_dec, gia_cd is None and tou_vals["cd"] > Decimal("0")),
+    )
+    total_cost = Decimal("0")
+    chi_tiet = {}
+    for _, label, qty_dec, price_dec, used_fallback in frames:
+        cost_dec = qty_dec * price_dec
+        total_cost += cost_dec
+        info = {
+            "kWh": _so_sach(qty_dec),
+            "VNĐ/kWh": _so_sach(price_dec),
+            "Tính Tiền": _so_sach(cost_dec),
+        }
+        if used_fallback:
+            info["Ghi chú"] = "Áp dụng giá bình thường"
+        chi_tiet[label] = info
+    return _so_sach(total_cost), chi_tiet
+
+
+def _tinh_theo_don_gia(kwh, phien_ban):
+    """Tính tiền trước thuế theo một đơn giá duy nhất."""
+    price = phien_ban.get("don_gia")
+    if price is None:
+        price = phien_ban.get("bt")
+    if price is None:
+        raise ValueError("Phiên bản biểu giá đơn giá thiếu đơn giá")
+    kwh_dec = Decimal(str(kwh))
+    price_dec = Decimal(str(price))
+    cost_dec = kwh_dec * price_dec
+    return _so_sach(cost_dec), {
+        "VNĐ/kWh": _so_sach(price_dec),
+        "kWh": _so_sach(kwh_dec),
+        "Tính Tiền": _so_sach(cost_dec),
+    }
+
+
+def _phan_bo_kwh_theo_chi_so(kwh, giai_doan, chi_so_dau_ky, chi_so_moc):
+    """Chia sản lượng kWh theo chỉ số chốt tại các mốc đổi giá; trả None nếu thiếu/không hợp lệ."""
+    if len(giai_doan) <= 1:
+        return [kwh]
+    dau_dec = _to_decimal_non_neg(chi_so_dau_ky)
+    if dau_dec is None or not isinstance(chi_so_moc, dict):
+        return None
+
+    moc_chuan = {}
+    for raw_key, raw_val in chi_so_moc.items():
+        norm_date = _chuan_hoa_ngay(raw_key)
+        if norm_date is None:
+            continue
+        val_dec = _to_decimal_non_neg(raw_val)
+        if val_dec is None:
+            return None
+        moc_chuan[norm_date] = val_dec
+
+    kwh_dec = Decimal(str(kwh))
+    chi_so_cuoi = dau_dec + kwh_dec
+    moc_list = []
+    prev = dau_dec
+    for seg_start, _, _ in giai_doan[1:]:
+        if seg_start not in moc_chuan:
+            return None
+        moc_val = moc_chuan[seg_start]
+        if moc_val < prev or moc_val > chi_so_cuoi + Decimal("1e-6"):
+            return None
+        if moc_val > chi_so_cuoi:
+            moc_val = chi_so_cuoi
+        moc_list.append(moc_val)
+        prev = moc_val
+
+    is_int_kwh = float(kwh).is_integer()
+    phan_bo = []
+    prev = dau_dec
+    if is_int_kwh:
+        total_int = int(round(float(kwh)))
+        remaining = total_int
+        for moc_val in moc_list:
+            seg_kwh = _lam_tron_nguyen(moc_val - prev)
+            if seg_kwh < 0 or seg_kwh > remaining:
+                return None
+            phan_bo.append(seg_kwh)
+            remaining -= seg_kwh
+            prev = moc_val
+        if remaining < 0:
+            return None
+        phan_bo.append(remaining)
+    else:
+        remaining_dec = kwh_dec
+        for moc_val in moc_list:
+            seg_dec = (moc_val - prev).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if seg_dec < Decimal("0") or seg_dec > remaining_dec:
+                return None
+            phan_bo.append(float(seg_dec))
+            remaining_dec -= seg_dec
+            prev = moc_val
+        if remaining_dec < Decimal("0"):
+            return None
+        phan_bo.append(float(remaining_dec))
+
+    return phan_bo
+
+
+def _phan_bo_kwh_theo_ngay(kwh, giai_doan, tong_ngay):
+    """Chia sản lượng kWh theo tỷ lệ số ngày từng đoạn bằng Decimal + ROUND_HALF_UP."""
+    if len(giai_doan) == 1:
+        return [kwh]
+
+    kwh_float = float(kwh)
+    tong_ngay_dec = Decimal(tong_ngay)
+    if kwh_float.is_integer():
+        total_int = int(round(kwh_float))
+        remaining = total_int
+        phan_bo = []
+        for idx, (seg_start, seg_end, _) in enumerate(giai_doan):
+            if idx == len(giai_doan) - 1:
+                phan_bo.append(remaining)
+            else:
+                seg_days = (seg_end - seg_start).days + 1
+                raw = Decimal(total_int) * Decimal(seg_days) / tong_ngay_dec
+                seg_kwh = max(0, min(remaining, _lam_tron_nguyen(raw)))
+                phan_bo.append(seg_kwh)
+                remaining -= seg_kwh
+        return phan_bo
+
+    kwh_dec = Decimal(str(kwh))
+    remaining_dec = kwh_dec
+    phan_bo = []
+    for idx, (seg_start, seg_end, _) in enumerate(giai_doan):
+        if idx == len(giai_doan) - 1:
+            phan_bo.append(float(remaining_dec))
+        else:
+            seg_days = (seg_end - seg_start).days + 1
+            raw = kwh_dec * Decimal(seg_days) / tong_ngay_dec
+            seg_dec = raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if seg_dec < Decimal("0"):
+                seg_dec = Decimal("0")
+            elif seg_dec > remaining_dec:
+                seg_dec = remaining_dec
+            phan_bo.append(float(seg_dec))
+            remaining_dec -= seg_dec
+    return phan_bo
+
+
+def _nhan_thue(thue_suat):
+    return f"Thuế {int(round(thue_suat * 100))}%"
+
+
+def _suy_kieu_bieu(phien_ban, fallback=KIEU_BAC_THANG):
+    """Suy ra kiểu tính tiền từ khóa trong phiên bản biểu giá."""
+    if not isinstance(phien_ban, dict):
+        return fallback
+    if "bac" in phien_ban:
+        return KIEU_BAC_THANG
+    if "bt" in phien_ban:
+        return KIEU_KHUNG_GIO
+    if "don_gia" in phien_ban:
+        return KIEU_DON_GIA
+    return fallback
+
+
+def _chia_san_luong_giai_doan(san_luong_giai_doan, so_giai_doan, tong_kwh=None):
+    """Chuẩn hóa san_luong_giai_doan (số kWh hoặc dict khung giờ); trả (kwh_list, tou_list) hoặc None."""
+    if not isinstance(san_luong_giai_doan, (list, tuple)):
+        return None
+    if len(san_luong_giai_doan) != so_giai_doan:
+        return None
+    kwh_list = []
+    tou_list = []
+    tong_gd = Decimal("0")
+    for item in san_luong_giai_doan:
+        if isinstance(item, dict):
+            has_value = False
+            tou_vals = {}
+            for key in ("bt", "td", "cd"):
+                raw = item.get(key)
+                if raw is None:
+                    tou_vals[key] = Decimal("0")
+                else:
+                    dec = _to_decimal_non_neg(raw)
+                    if dec is None:
+                        return None
+                    tou_vals[key] = dec
+                    has_value = True
+            if not has_value:
+                return None
+            seg_total = tou_vals["bt"] + tou_vals["td"] + tou_vals["cd"]
+            tong_gd += seg_total
+            kwh_list.append(_so_sach(seg_total))
+            tou_list.append({k: _so_sach(v) for k, v in tou_vals.items()})
+        else:
+            dec = _to_decimal_non_neg(item)
+            if dec is None:
+                return None
+            tong_gd += dec
+            kwh_list.append(_so_sach(dec))
+            tou_list.append(None)
+    if tong_kwh is not None:
+        tong_kwh_dec = _to_decimal_non_neg(tong_kwh)
+        if tong_kwh_dec is None or abs(tong_gd - tong_kwh_dec) > Decimal("1e-6"):
+            return None
+    return kwh_list, tou_list
+
+
+def _phan_bo_khung_gio_theo_ty_le(san_luong_khung_gio, phan_bo_kwh):
+    """Phân bổ dict bt/td/cd sang từng giai đoạn theo tỷ lệ kWh đoạn / tổng kWh."""
+    tou_vals = _chuan_hoa_san_luong_khung_gio(san_luong_khung_gio)
+    if tou_vals is None:
+        return [None] * len(phan_bo_kwh)
+    total_kwh_dec = sum(Decimal(str(x)) for x in phan_bo_kwh)
+    if total_kwh_dec <= Decimal("0"):
+        return [None] * len(phan_bo_kwh)
+
+    result = []
+    remaining = {k: tou_vals[k] for k in ("bt", "td", "cd")}
+    for idx, seg_kwh in enumerate(phan_bo_kwh):
+        if idx == len(phan_bo_kwh) - 1:
+            result.append({k: _so_sach(remaining[k]) for k in ("bt", "td", "cd")})
+        else:
+            ratio = Decimal(str(seg_kwh)) / total_kwh_dec
+            seg_tou = {}
+            for k in ("bt", "td", "cd"):
+                val_dec = (tou_vals[k] * ratio).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if val_dec > remaining[k]:
+                    val_dec = remaining[k]
+                seg_tou[k] = _so_sach(val_dec)
+                remaining[k] -= val_dec
+            result.append(seg_tou)
+    return result
+
+
+def _gop_chi_tiet_khung_gio(stage_details):
+    """Gộp chi tiết khung giờ qua nhiều giai đoạn theo nhãn khung."""
+    totals = {}
+    for stage in stage_details:
+        chi_tiet_kg = stage.get("Chi tiết khung giờ") or {}
+        for label, info in chi_tiet_kg.items():
+            if label not in totals:
+                totals[label] = {
+                    "kWh": Decimal("0"),
+                    "Tính Tiền": Decimal("0"),
+                    "prices": set(),
+                }
+            totals[label]["kWh"] += Decimal(str(info["kWh"]))
+            totals[label]["Tính Tiền"] += Decimal(str(info["Tính Tiền"]))
+            totals[label]["prices"].add(info["VNĐ/kWh"])
+    merged = {}
+    for label, data in totals.items():
+        entry = {
+            "kWh": _so_sach(data["kWh"]),
+            "Tính Tiền": _so_sach(data["Tính Tiền"]),
+        }
+        if len(data["prices"]) == 1:
+            entry["VNĐ/kWh"] = next(iter(data["prices"]))
+        merged[label] = entry
+    return merged
+
+
+def _tinh_mot_giai_doan(kwh, seg_bieu, kieu, so_ho_int, san_luong_khung_gio=None):
+    """Tính tiền trước thuế và khóa/giá trị chi tiết cho một giai đoạn."""
+    if kieu == KIEU_BAC_THANG:
+        bac_list = seg_bieu["bac"]
+        if so_ho_int > 1:
+            bac_list = [
+                (None if limit is None else limit * so_ho_int, price)
+                for limit, price in bac_list
+            ]
+        total_cost, detail = _tinh_theo_bac(kwh, bac_list)
+        return total_cost, "Chi tiết bậc thang", detail
+    if kieu == KIEU_KHUNG_GIO:
+        total_cost, detail = _tinh_theo_khung_gio(kwh, seg_bieu, san_luong_khung_gio)
+        return total_cost, "Chi tiết khung giờ", detail
+    total_cost, detail = _tinh_theo_don_gia(kwh, seg_bieu)
+    return total_cost, "Chi tiết đơn giá", detail
+
+
+def tinhtiendien(
+    kwh,
+    tu_ngay=None,
+    den_ngay=None,
+    bieu=None,
+    *,
+    loai_gia=None,
+    so_ho=1,
+    bang_loai_gia=None,
+    san_luong_khung_gio=None,
+    chi_so_dau_ky=None,
+    chi_so_moc=None,
+    san_luong_giai_doan=None,
+):
+    """Tính tiền điện (bậc thang, khung giờ, đơn giá) có hỗ trợ đổi giá giữa kỳ.
+
+    Args:
+        kwh: Sản lượng điện tiêu thụ (kWh). None hoặc <= 0 trả (None, {}).
+        tu_ngay: Ngày bắt đầu kỳ (date, datetime, YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY).
+        den_ngay: Ngày kết thúc kỳ (cùng định dạng tu_ngay).
+        bieu: None, chuỗi mã biểu/loại giá, dict một biểu hoặc loại giá, hoặc
+              list/tuple bảng biểu tùy chỉnh.
+        loai_gia: Mã loại giá trong bang_loai_gia hoặc BIEU_GIA_MAC_DINH.
+        so_ho: Số hộ dùng chung (áp dụng nhân định mức cho biểu bậc thang).
+        bang_loai_gia: Danh mục loại giá tùy chỉnh (mặc định BIEU_GIA_MAC_DINH).
+        san_luong_khung_gio: Dict {'bt', 'td', 'cd'} cho biểu khung giờ.
+        chi_so_dau_ky: Chỉ số đầu kỳ để chia sản lượng theo chỉ số chốt.
+        chi_so_moc: Dict ngày hiệu lực -> chỉ số chốt cuối ngày trước mốc đổi giá.
+        san_luong_giai_doan: List/tuple sản lượng (số hoặc dict khung giờ) theo từng đoạn.
+    """
+    kwh_dec = _to_decimal_non_neg(kwh)
+    if kwh_dec is None or kwh_dec <= Decimal("0"):
+        return None, {}
+
+    so_ho_int = max(1, int(so_ho or 1))
+    danh_muc = bang_loai_gia if bang_loai_gia is not None else BIEU_GIA_MAC_DINH
+
+    bieu_co_dinh = None
+    loai_cfg = None
+    bang_bieu = None
+    ma_loai = None
+    ten_loai = None
+    kieu = None
+
+    if isinstance(bieu, dict):
+        if "phien_ban" in bieu:
+            loai_cfg = bieu
+        else:
+            bieu_co_dinh = bieu
+    elif isinstance(bieu, (list, tuple)):
+        bang_bieu = bieu
+        kieu = _suy_kieu_bieu(bang_bieu[0]) if bang_bieu else KIEU_BAC_THANG
+    elif isinstance(bieu, str):
+        for muc in BIEU_GIA_DIEN:
+            if muc.get("ma") == bieu:
+                bieu_co_dinh = muc
+                ma_loai = "sinh_hoat"
+                ten_loai = "Sinh hoạt (bậc thang)"
+                break
+        if bieu_co_dinh is None:
+            if bieu in danh_muc:
+                loai_cfg = danh_muc[bieu]
+                ma_loai = bieu
+            else:
+                raise ValueError(f"Không tìm thấy biểu giá: {bieu}")
+    elif bieu is None and loai_gia is not None:
+        if loai_gia not in danh_muc:
+            raise ValueError(f"Không tìm thấy loại giá: {loai_gia}")
+        loai_cfg = danh_muc[loai_gia]
+        ma_loai = loai_gia
+    elif bieu is None and loai_gia is None:
+        if bang_loai_gia is not None and "sinh_hoat" in bang_loai_gia:
+            loai_cfg = bang_loai_gia["sinh_hoat"]
+            ma_loai = "sinh_hoat"
+        else:
+            bang_bieu = BIEU_GIA_DIEN
+            ma_loai = "sinh_hoat"
+            ten_loai = "Sinh hoạt (bậc thang)"
+            kieu = KIEU_BAC_THANG
+
+    if loai_cfg is not None:
+        ma_loai = loai_cfg.get("ma", ma_loai)
+        ten_loai = loai_cfg.get("ten", "")
+        bang_bieu = loai_cfg.get("phien_ban", ())
+        kieu = loai_cfg.get("kieu") or (_suy_kieu_bieu(bang_bieu[0]) if bang_bieu else KIEU_BAC_THANG)
+
+    if bieu_co_dinh is not None:
+        kieu = _suy_kieu_bieu(bieu_co_dinh)
+        thue_suat = bieu_co_dinh.get("thue")
+        if thue_suat is None:
+            thue_suat = THUE_GTGT_MAC_DINH
+        total_cost, detail_key, detail_val = _tinh_mot_giai_doan(
+            kwh, bieu_co_dinh, kieu, so_ho_int, san_luong_khung_gio
+        )
+        tax = _lam_tron_nguyen(Decimal(str(total_cost)) * Decimal(str(thue_suat)))
+        chi_tiet = {
+            "Biểu giá": bieu_co_dinh.get("ten", ""),
+            "Loại biểu giá": ten_loai or bieu_co_dinh.get("ten", ""),
+            "Kiểu giá": kieu,
+            "Tiền trước thuế": total_cost,
+            _nhan_thue(thue_suat): tax,
+            detail_key: detail_val,
+        }
+        if ma_loai:
+            chi_tiet["Mã loại giá"] = ma_loai
+        if kieu == KIEU_BAC_THANG and so_ho_int > 1:
+            chi_tiet["Số hộ dùng chung"] = so_ho_int
+        return total_cost + tax, chi_tiet
+
+    d_tu = _chuan_hoa_ngay(tu_ngay)
+    d_den = _chuan_hoa_ngay(den_ngay)
+    if d_tu is None and d_den is None:
+        d_tu = d_den = date.today()
+    elif d_tu is None:
+        d_tu = d_den
+    elif d_den is None:
+        d_den = d_tu
+    if d_tu > d_den:
+        d_tu, d_den = d_den, d_tu
+
+    da_sap = _sap_xep_bang_bieu(bang_bieu)
+    if not da_sap:
+        raise ValueError("Bảng biểu giá điện trống")
+    ngay_hl_dau = da_sap[0][0]
+    ghi_chu_fallback = None
+    if ngay_hl_dau is not None and d_tu < ngay_hl_dau:
+        ghi_chu_fallback = "Không có biểu giá cũ trước ngày hiệu lực sớm nhất; áp dụng biểu gần nhất"
+
+    giai_doan = _chia_giai_doan(d_tu, d_den, bang_bieu)
+    if len(giai_doan) == 1:
+        _, _, seg_bieu = giai_doan[0]
+        thue_suat = seg_bieu.get("thue")
+        if thue_suat is None:
+            thue_suat = THUE_GTGT_MAC_DINH
+        total_cost, detail_key, detail_val = _tinh_mot_giai_doan(
+            kwh, seg_bieu, kieu, so_ho_int, san_luong_khung_gio
+        )
+        tax = _lam_tron_nguyen(Decimal(str(total_cost)) * Decimal(str(thue_suat)))
+        chi_tiet = {
+            "Biểu giá": seg_bieu.get("ten", ""),
+            "Loại biểu giá": ten_loai or seg_bieu.get("ten", ""),
+            "Kiểu giá": kieu,
+            "Tiền trước thuế": total_cost,
+            _nhan_thue(thue_suat): tax,
+            detail_key: detail_val,
+        }
+        if ma_loai:
+            chi_tiet["Mã loại giá"] = ma_loai
+        if kieu == KIEU_BAC_THANG and so_ho_int > 1:
+            chi_tiet["Số hộ dùng chung"] = so_ho_int
+        if ghi_chu_fallback:
+            chi_tiet["Ghi chú"] = ghi_chu_fallback
+        return total_cost + tax, chi_tiet
+
+    tong_ngay = (d_den - d_tu).days + 1
+    tong_ngay_dec = Decimal(tong_ngay)
+    phan_bo_tou = [None] * len(giai_doan)
+
+    if kieu == KIEU_BAC_THANG:
+        cach_chia = "Theo số ngày"
+        phan_bo_kwh = _phan_bo_kwh_theo_ngay(kwh, giai_doan, tong_ngay)
+    else:
+        parsed_gd = _chia_san_luong_giai_doan(san_luong_giai_doan, len(giai_doan), kwh)
+        if parsed_gd is not None:
+            phan_bo_kwh, phan_bo_tou = parsed_gd
+            cach_chia = "Theo chỉ số chốt"
+        else:
+            theo_chi_so = _phan_bo_kwh_theo_chi_so(kwh, giai_doan, chi_so_dau_ky, chi_so_moc)
+            if theo_chi_so is not None:
+                phan_bo_kwh = theo_chi_so
+                cach_chia = "Theo chỉ số chốt"
+            else:
+                phan_bo_kwh = _phan_bo_kwh_theo_ngay(kwh, giai_doan, tong_ngay)
+                cach_chia = "Theo số ngày"
+
+        if kieu == KIEU_KHUNG_GIO and all(x is None for x in phan_bo_tou):
+            phan_bo_tou = _phan_bo_khung_gio_theo_ty_le(san_luong_khung_gio, phan_bo_kwh)
+
+    total_cost_dec = Decimal("0")
+    cost_tax_pairs = []
+    thue_suat_set = set()
+    stage_details = []
+    flattened_tiers = []
+
+    for (seg_start, seg_end, seg_bieu), seg_kwh, seg_tou in zip(giai_doan, phan_bo_kwh, phan_bo_tou):
+        seg_days = (seg_end - seg_start).days + 1
+        seg_days_dec = Decimal(seg_days)
+        ten_bieu = seg_bieu.get("ten", "")
+        seg_thue = seg_bieu.get("thue")
+        if seg_thue is None:
+            seg_thue = THUE_GTGT_MAC_DINH
+        thue_suat_set.add(seg_thue)
+
+        stage_info = {
+            "Biểu giá": ten_bieu,
+            "Từ ngày": seg_start.strftime("%d-%m-%Y"),
+            "Đến ngày": seg_end.strftime("%d-%m-%Y"),
+            "Số ngày": seg_days,
+            "kWh": _so_sach(Decimal(str(seg_kwh))),
+        }
+
+        if kieu == KIEU_BAC_THANG:
+            scaled_bac = [
+                (
+                    None
+                    if limit is None
+                    else _lam_tron_nguyen(
+                        Decimal(limit) * Decimal(so_ho_int) * seg_days_dec / tong_ngay_dec
+                    ),
+                    price,
+                )
+                for limit, price in seg_bieu["bac"]
+            ]
+            seg_cost, seg_tiers = _tinh_theo_bac(seg_kwh, scaled_bac) if seg_kwh > 0 else (0, [])
+            stage_info["Tiền trước thuế"] = seg_cost
+            stage_info["Chi tiết bậc thang"] = seg_tiers
+            for item in seg_tiers:
+                for tier_label, tier_info in item.items():
+                    flattened_tiers.append({f"{tier_label} ({ten_bieu})": tier_info})
+        elif kieu == KIEU_KHUNG_GIO:
+            seg_cost, seg_khung = _tinh_theo_khung_gio(seg_kwh, seg_bieu, seg_tou) if seg_kwh > 0 else (0, {})
+            stage_info["Tiền trước thuế"] = seg_cost
+            stage_info["Chi tiết khung giờ"] = seg_khung
+        else:
+            seg_cost, seg_dg = _tinh_theo_don_gia(seg_kwh, seg_bieu) if seg_kwh > 0 else (0, {})
+            stage_info["Tiền trước thuế"] = seg_cost
+            stage_info["Chi tiết đơn giá"] = seg_dg
+
+        total_cost_dec += Decimal(str(seg_cost))
+        cost_tax_pairs.append((seg_cost, seg_thue))
+        stage_details.append(stage_info)
+
+    total_cost = _so_sach(total_cost_dec)
+    tax_dec = sum(
+        (Decimal(str(sc)) * Decimal(str(st)) for sc, st in cost_tax_pairs),
+        Decimal("0"),
+    )
+    total_tax = _lam_tron_nguyen(tax_dec)
+
+    if len(thue_suat_set) == 1:
+        nhan_thue = _nhan_thue(next(iter(thue_suat_set)))
+    else:
+        nhan_thue = "Thuế GTGT"
+
+    _ten_loai_mac_dinh = {
+        KIEU_BAC_THANG: "Sinh hoạt (bậc thang)",
+        KIEU_KHUNG_GIO: "Theo khung giờ",
+        KIEU_DON_GIA: "Đơn giá",
+    }
+    chi_tiet = {
+        "Biểu giá": "Chia kỳ đổi giá",
+        "Loại biểu giá": ten_loai or _ten_loai_mac_dinh.get(kieu, "Sinh hoạt (bậc thang)"),
+        "Kiểu giá": kieu,
+        "Cách chia": cach_chia,
+        "Tiền trước thuế": total_cost,
+        nhan_thue: total_tax,
+        "Chi tiết theo giai đoạn": stage_details,
+    }
+    if ma_loai:
+        chi_tiet["Mã loại giá"] = ma_loai
+    if kieu == KIEU_BAC_THANG:
+        chi_tiet["Chi tiết bậc thang"] = flattened_tiers
+        if so_ho_int > 1:
+            chi_tiet["Số hộ dùng chung"] = so_ho_int
+    elif kieu == KIEU_KHUNG_GIO:
+        chi_tiet["Chi tiết khung giờ"] = _gop_chi_tiet_khung_gio(stage_details)
+    else:
+        chi_tiet["Chi tiết đơn giá"] = [
+            {
+                "Biểu giá": s["Biểu giá"],
+                **s["Chi tiết đơn giá"],
+            }
+            for s in stage_details
+            if s.get("Chi tiết đơn giá")
+        ]
+    if ghi_chu_fallback:
+        chi_tiet["Ghi chú"] = ghi_chu_fallback
+
+    return total_cost + total_tax, chi_tiet
 
 # Hàm truy vấn dữ liệu từ SQLite
 
@@ -519,3 +1360,87 @@ def lay_tien_no_evn(userevn):
     except Exception as e:
         _LOGGER.error(f"Error in lay_tien_no_evn: {e}")
     return None, None
+
+
+def lay_san_luong_khung_gio(userevn, start_date, end_date):
+    """Tổng hợp sản lượng kWh theo khung giờ (bt/td/cd) từ daily_consumption.
+
+    Trả về dict {'bt': ..., 'td': ..., 'cd': ...} nếu bảng có đủ cột kwh_bt, kwh_td,
+    kwh_cd và có ít nhất 1 dòng dữ liệu khung giờ hợp lệ trong khoảng [start_date, end_date].
+    Ngược lại trả về None.
+    """
+    start_dt = _chuan_hoa_ngay(dinhdangngay(start_date)) if isinstance(start_date, str) else _chuan_hoa_ngay(start_date)
+    end_dt = _chuan_hoa_ngay(dinhdangngay(end_date)) if isinstance(end_date, str) else _chuan_hoa_ngay(end_date)
+    if start_dt is None or end_dt is None:
+        return None
+    if start_dt > end_dt:
+        start_dt, end_dt = end_dt, start_dt
+
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(daily_consumption)")
+        columns = {row[1] for row in cursor.fetchall()}
+        if not {"kwh_bt", "kwh_td", "kwh_cd"}.issubset(columns):
+            return None
+
+        cursor.execute(
+            "SELECT ngay, kwh_bt, kwh_td, kwh_cd FROM daily_consumption WHERE userevn=?",
+            (userevn,),
+        )
+        rows = cursor.fetchall()
+
+        bt_sum = Decimal("0")
+        td_sum = Decimal("0")
+        cd_sum = Decimal("0")
+        has_tou = False
+
+        for row in rows:
+            ngay_str = row[0]
+            if not ngay_str:
+                continue
+            ngay_dt = None
+            for fmt in ("%d-%m-%Y", "%Y-%m-%d"):
+                try:
+                    ngay_dt = datetime.strptime(str(ngay_str).strip()[:10], fmt).date()
+                    break
+                except ValueError:
+                    continue
+            if ngay_dt is None or not (start_dt <= ngay_dt <= end_dt):
+                continue
+
+            bt_raw = chuyen_doi_so(row[1])
+            td_raw = chuyen_doi_so(row[2])
+            cd_raw = chuyen_doi_so(row[3])
+            bt_dec = _to_decimal_non_neg(bt_raw)
+            td_dec = _to_decimal_non_neg(td_raw)
+            cd_dec = _to_decimal_non_neg(cd_raw)
+            if (
+                (bt_raw is not None and bt_dec is None)
+                or (td_raw is not None and td_dec is None)
+                or (cd_raw is not None and cd_dec is None)
+            ):
+                continue
+            if td_dec is not None or cd_dec is not None:
+                has_tou = True
+                bt_sum += bt_dec if bt_dec is not None else Decimal("0")
+                td_sum += td_dec if td_dec is not None else Decimal("0")
+                cd_sum += cd_dec if cd_dec is not None else Decimal("0")
+
+        if not has_tou:
+            return None
+        return {
+            "bt": _so_sach(bt_sum),
+            "td": _so_sach(td_sum),
+            "cd": _so_sach(cd_sum),
+        }
+    except Exception as e:
+        _LOGGER.warning(f"lay_san_luong_khung_gio({userevn}): {e}")
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass

@@ -5,11 +5,23 @@ from homeassistant.util import dt as dt_util
 from calendar import monthrange
 from datetime import time, timedelta, datetime
 import logging
-from .const import DOMAIN, CONF_CUSTOMER_ID, CONF_NGAYDAUKY
+from .const import (
+    DOMAIN,
+    CONF_CUSTOMER_ID,
+    CONF_NGAYDAUKY,
+    CONF_LOAI_GIA,
+    CONF_SO_HO,
+    LOAI_GIA_MAC_DINH,
+    SO_HO_MAC_DINH,
+    BIEU_GIA_MAC_DINH,
+    KIEU_BAC_THANG,
+    KIEU_KHUNG_GIO,
+)
 from .utils import tinhngaydauky, laychisongay, laydientieuthungay, \
     laydientieuthuthang, laykhoangtieuthukynay, tinhtiendien, \
     layhoadon, set_lancapnhapcuoi, get_lancapnhapcuoi, \
-    laylichcatdien, laychisongaygannhat, lay_thongbao
+    laylichcatdien, laychisongaygannhat, lay_thongbao, \
+    lay_san_luong_khung_gio, _chuan_hoa_ngay
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +96,17 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         ngaydauky = int(config_entry.data.get(CONF_NGAYDAUKY, 1))
         _LOGGER.info(f"Setting up EVN VN sensors with ngaydauky={ngaydauky} from data")
 
+    loai_gia = (
+        config_entry.options.get(CONF_LOAI_GIA, LOAI_GIA_MAC_DINH)
+        if config_entry.options
+        else LOAI_GIA_MAC_DINH
+    )
+    so_ho = (
+        max(1, int(config_entry.options.get(CONF_SO_HO, SO_HO_MAC_DINH)))
+        if config_entry.options
+        else SO_HO_MAC_DINH
+    )
+
     # Get coordinator from hass.data
     coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
 
@@ -102,7 +125,18 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     for sensor_type in SENSOR_TYPES:
         unique_id = f"{customer_id}_{sensor_type}"
         unit = None
-        entities.append(EVNSensor(coordinator, customer_id, sensor_type, unique_id, unit, ngaydauky))
+        entities.append(
+            EVNSensor(
+                coordinator,
+                customer_id,
+                sensor_type,
+                unique_id,
+                unit,
+                ngaydauky,
+                loai_gia=loai_gia,
+                so_ho=so_ho,
+            )
+        )
         _LOGGER.debug(f"Adding {len(entities)} sensors for {customer_id}")
     async_add_entities(entities)
     return True
@@ -142,7 +176,17 @@ NOTIF_SENSOR_CATEGORY = {
 class EVNSensor(CoordinatorEntity, SensorEntity):
     """EVN VN Sensor Entity using Coordinator."""
 
-    def __init__(self, coordinator, customer_id, sensor_type, unique_id, unit=None, ngaydauky=1):
+    def __init__(
+        self,
+        coordinator,
+        customer_id,
+        sensor_type,
+        unique_id,
+        unit=None,
+        ngaydauky=1,
+        loai_gia=LOAI_GIA_MAC_DINH,
+        so_ho=SO_HO_MAC_DINH,
+    ):
         """Initialize the sensor."""
         super().__init__(coordinator)
         self._userevn = customer_id  # Keep _userevn for backward compatibility with utils
@@ -151,8 +195,82 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
         self._unique_id = unique_id
         self._unit = unit
         self._ngaydauky = ngaydauky
+        self._loai_gia = loai_gia or LOAI_GIA_MAC_DINH
+        self._so_ho = max(1, int(so_ho or SO_HO_MAC_DINH))
         self._state = STATE_UNKNOWN
         self._attributes = {}
+
+    def _tinh_tien_ky(self, tieu_thu, tu_ngay, den_ngay, chi_so_dau_ky=None):
+        """Tính tiền điện cho một kỳ theo loại giá, số hộ và dữ liệu khung giờ/mốc chỉ số."""
+        domain_data = self.coordinator.hass.data.get(DOMAIN, {}) or {}
+        tariff_data = domain_data.get("tariff_data") or {}
+        bang_loai_gia = tariff_data.get("loai_gia") or BIEU_GIA_MAC_DINH
+        ma_loai = self._loai_gia if self._loai_gia in bang_loai_gia else LOAI_GIA_MAC_DINH
+        loai_cfg = bang_loai_gia.get(ma_loai)
+        kieu = loai_cfg.get("kieu", KIEU_BAC_THANG) if loai_cfg else KIEU_BAC_THANG
+
+        d_tu = _chuan_hoa_ngay(tu_ngay)
+        d_den = _chuan_hoa_ngay(den_ngay)
+
+        chi_so_moc = None
+        if (
+            loai_cfg
+            and kieu != KIEU_BAC_THANG
+            and d_tu is not None
+            and d_den is not None
+            and d_tu < d_den
+            and chi_so_dau_ky is not None
+        ):
+            chi_so_moc_map = {}
+            for pb in loai_cfg.get("phien_ban", []):
+                ngay_hl = _chuan_hoa_ngay(pb.get("tu_ngay"))
+                if ngay_hl is not None and d_tu < ngay_hl <= d_den:
+                    ngay_chot = ngay_hl - timedelta(days=1)
+                    cs = laychisongay(self._userevn, ngay_chot.strftime("%Y-%m-%d"))
+                    if cs is not None:
+                        chi_so_moc_map[ngay_hl.isoformat()] = cs
+            if chi_so_moc_map:
+                chi_so_moc = chi_so_moc_map
+
+        sl_khung_gio = None
+        if kieu == KIEU_KHUNG_GIO and d_tu is not None and d_den is not None:
+            sl_khung_gio = lay_san_luong_khung_gio(
+                self._userevn,
+                d_tu.strftime("%d-%m-%Y"),
+                d_den.strftime("%d-%m-%Y"),
+            )
+            if sl_khung_gio is not None:
+                try:
+                    tieu_thu_val = float(tieu_thu)
+                    tong_tou = (
+                        float(sl_khung_gio.get("bt") or 0)
+                        + float(sl_khung_gio.get("td") or 0)
+                        + float(sl_khung_gio.get("cd") or 0)
+                    )
+                    if abs(tong_tou - tieu_thu_val) > max(2.0, tieu_thu_val * 0.05):
+                        _LOGGER.debug(
+                            "Sản lượng khung giờ (%.2f) lệch tổng tiêu thụ (%.2f) "
+                            "kỳ %s..%s, dùng giá bt",
+                            tong_tou,
+                            tieu_thu_val,
+                            tu_ngay,
+                            den_ngay,
+                        )
+                        sl_khung_gio = None
+                except (TypeError, ValueError):
+                    sl_khung_gio = None
+
+        return tinhtiendien(
+            tieu_thu,
+            tu_ngay=tu_ngay,
+            den_ngay=den_ngay,
+            loai_gia=ma_loai,
+            so_ho=self._so_ho,
+            bang_loai_gia=bang_loai_gia,
+            san_luong_khung_gio=sl_khung_gio,
+            chi_so_dau_ky=chi_so_dau_ky,
+            chi_so_moc=chi_so_moc,
+        )
 
     async def async_added_to_hass(self):
         """Run when entity is added to hass."""
@@ -310,7 +428,22 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
                 try:
                     tieu_thu = float(tieu_thu_state.state)
                     if tieu_thu > 0:
-                        tongtien, chi_tiet = tinhtiendien(tieu_thu)
+                        start_ky, _, _, _ = tinhngaydauky(self._ngaydauky, today)
+                        tu_ngay = tieu_thu_state.attributes.get("Ngày bắt đầu") or start_ky
+                        den_ngay = tieu_thu_state.attributes.get("Ngày kết thúc") or today
+                        chi_so_dau_raw = tieu_thu_state.attributes.get("Chỉ số cuối kỳ trước")
+                        try:
+                            chi_so_dau_ky = (
+                                float(chi_so_dau_raw) if chi_so_dau_raw is not None else None
+                            )
+                        except (ValueError, TypeError):
+                            chi_so_dau_ky = None
+                        tongtien, chi_tiet = self._tinh_tien_ky(
+                            tieu_thu,
+                            tu_ngay=tu_ngay,
+                            den_ngay=den_ngay,
+                            chi_so_dau_ky=chi_so_dau_ky,
+                        )
                         self._attributes = {
                             "Tiêu thụ": tieu_thu,
                             "Chi tiết": chi_tiet
@@ -344,7 +477,12 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
             if chi_so_tam_chot is not None and chi_so_cuoi_ky is not None:
                 if chi_so_tam_chot > 0 and chi_so_cuoi_ky > 0 and chi_so_tam_chot > chi_so_cuoi_ky:
                     tieu_thu = chi_so_tam_chot - chi_so_cuoi_ky
-                    tongtien, chi_tiet = tinhtiendien(tieu_thu)
+                    tongtien, chi_tiet = self._tinh_tien_ky(
+                        tieu_thu,
+                        tu_ngay=start_ky,
+                        den_ngay=ngay_tam_chot or today,
+                        chi_so_dau_ky=chi_so_cuoi_ky,
+                    )
                     self._attributes = {
                         "Tiêu thụ": tieu_thu,
                         "Chi tiết": chi_tiet,
@@ -593,7 +731,13 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
                 # Tính sản lượng nếu có đủ dữ liệu
                 if chi_so_prev is not None and chi_so_prev_prev is not None and chi_so_prev > chi_so_prev_prev:
                     tieu_thu = chi_so_prev - chi_so_prev_prev
-                    tien, tien_details = tinhtiendien(tieu_thu)
+                    start_prev = end_prev_prev + timedelta(days=1)
+                    tien, tien_details = self._tinh_tien_ky(
+                        tieu_thu,
+                        tu_ngay=start_prev,
+                        den_ngay=end_prev,
+                        chi_so_dau_ky=chi_so_prev_prev,
+                    )
                     _LOGGER.debug(f"Tính tien_dien_ky_truoc theo công thức: {tieu_thu} kWh => {tien} VNĐ")
                     self._attributes.update({
                         "Tính theo công thức": True,
@@ -643,7 +787,12 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
             # Tính tiêu thụ và tiền điện kỳ trước nữa
             if chi_so_dau_prev_prev is not None and chi_so_cuoi_prev_prev is not None and chi_so_cuoi_prev_prev > chi_so_dau_prev_prev:
                 tieu_thu = chi_so_cuoi_prev_prev - chi_so_dau_prev_prev
-                tien, tien_details = tinhtiendien(tieu_thu)
+                tien, tien_details = self._tinh_tien_ky(
+                    tieu_thu,
+                    tu_ngay=prev_start_ky_prev,
+                    den_ngay=prev_end_ky_prev,
+                    chi_so_dau_ky=chi_so_dau_prev_prev,
+                )
                 self._attributes = {
                     "Tính theo công thức": True,
                     "Tiêu thụ": round(tieu_thu, 2),
