@@ -1,6 +1,7 @@
 import logging
 import re
 import sqlite3
+from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from .const import (
@@ -11,6 +12,8 @@ from .const import (
     KIEU_BAC_THANG,
     KIEU_DON_GIA,
     KIEU_KHUNG_GIO,
+    LOAI_GIA_MAC_DINH,
+    SO_HO_MAC_DINH,
     THUE_GTGT_MAC_DINH,
 )
 
@@ -1444,3 +1447,505 @@ def lay_san_luong_khung_gio(userevn, start_date, end_date):
                 conn.close()
             except Exception:
                 pass
+
+
+def _khoang_ky_theo_ngay(ngaydauky, ngay=None):
+    """Trả (start_ky, end_ref, end_ky, prev_end_ky) an toàn với ngaydauky 1..31."""
+    if ngay is None:
+        ref = date.today()
+    elif isinstance(ngay, datetime):
+        ref = ngay.date()
+    elif isinstance(ngay, date):
+        ref = ngay
+    else:
+        ref = _chuan_hoa_ngay(ngay) or date.today()
+
+    try:
+        ndk = max(1, min(31, int(ngaydauky or 1)))
+    except (TypeError, ValueError):
+        ndk = 1
+
+    if ndk == 1:
+        start = ref.replace(day=1)
+    else:
+        cur_last = monthrange(ref.year, ref.month)[1]
+        cur_day = min(ndk, cur_last)
+        if ref.day < cur_day:
+            prev_month = 12 if ref.month == 1 else ref.month - 1
+            prev_year = ref.year - 1 if ref.month == 1 else ref.year
+            prev_last = monthrange(prev_year, prev_month)[1]
+            start = date(prev_year, prev_month, min(ndk, prev_last))
+        else:
+            start = date(ref.year, ref.month, cur_day)
+
+    next_month = 1 if start.month == 12 else start.month + 1
+    next_year = start.year + 1 if start.month == 12 else start.year
+    next_last = monthrange(next_year, next_month)[1]
+    next_start = date(next_year, next_month, min(ndk, next_last))
+    end_ky = next_start - timedelta(days=1)
+    prev_end_ky = start - timedelta(days=1)
+    return start, ref, end_ky, prev_end_ky
+
+
+def tinh_tien_ky_cong_to(
+    userevn,
+    tieu_thu,
+    tu_ngay,
+    den_ngay,
+    *,
+    loai_gia=LOAI_GIA_MAC_DINH,
+    so_ho=SO_HO_MAC_DINH,
+    bang_loai_gia=None,
+    chi_so_dau_ky=None,
+    chi_so_theo_ngay=None,
+    san_luong_khung_gio=None,
+    san_luong_giai_doan=None,
+    _tinhtiendien=None,
+    _laychisongay=None,
+    _lay_san_luong_khung_gio=None,
+):
+    """Tính tiền điện cho một kỳ theo loại giá, số hộ và dữ liệu khung giờ/mốc chỉ số."""
+    danh_muc = bang_loai_gia or BIEU_GIA_MAC_DINH
+    ma_loai = loai_gia if loai_gia in danh_muc else LOAI_GIA_MAC_DINH
+    so_ho_int = max(1, int(so_ho or SO_HO_MAC_DINH))
+    loai_cfg = danh_muc.get(ma_loai)
+    kieu = loai_cfg.get("kieu", KIEU_BAC_THANG) if loai_cfg else KIEU_BAC_THANG
+
+    d_tu = _chuan_hoa_ngay(tu_ngay)
+    d_den = _chuan_hoa_ngay(den_ngay)
+
+    chi_so_moc = None
+    if (
+        loai_cfg
+        and kieu != KIEU_BAC_THANG
+        and d_tu is not None
+        and d_den is not None
+        and d_tu < d_den
+        and chi_so_dau_ky is not None
+    ):
+        chi_so_moc_map = {}
+        fn_lay_cs = _laychisongay or laychisongay
+        for pb in loai_cfg.get("phien_ban", []):
+            ngay_hl = _chuan_hoa_ngay(pb.get("tu_ngay"))
+            if ngay_hl is not None and d_tu < ngay_hl <= d_den:
+                ngay_chot = ngay_hl - timedelta(days=1)
+                if chi_so_theo_ngay is not None:
+                    cs = chi_so_theo_ngay.get(ngay_chot)
+                else:
+                    cs = fn_lay_cs(userevn, ngay_chot.strftime("%Y-%m-%d"))
+                if cs is not None:
+                    chi_so_moc_map[ngay_hl.isoformat()] = cs
+        if chi_so_moc_map:
+            chi_so_moc = chi_so_moc_map
+
+    sl_khung_gio = san_luong_khung_gio
+    if kieu == KIEU_KHUNG_GIO and d_tu is not None and d_den is not None:
+        if sl_khung_gio is None:
+            fn_lay_tou = _lay_san_luong_khung_gio or lay_san_luong_khung_gio
+            sl_khung_gio = fn_lay_tou(
+                userevn,
+                d_tu.strftime("%d-%m-%Y"),
+                d_den.strftime("%d-%m-%Y"),
+            )
+        if sl_khung_gio is not None:
+            try:
+                tieu_thu_val = float(tieu_thu)
+                tong_tou = (
+                    float(sl_khung_gio.get("bt") or 0)
+                    + float(sl_khung_gio.get("td") or 0)
+                    + float(sl_khung_gio.get("cd") or 0)
+                )
+                if abs(tong_tou - tieu_thu_val) > max(2.0, tieu_thu_val * 0.05):
+                    _LOGGER.debug(
+                        "Sản lượng khung giờ (%.2f) lệch tổng tiêu thụ (%.2f) "
+                        "kỳ %s..%s, dùng giá bt",
+                        tong_tou,
+                        tieu_thu_val,
+                        tu_ngay,
+                        den_ngay,
+                    )
+                    sl_khung_gio = None
+            except (TypeError, ValueError):
+                sl_khung_gio = None
+
+    fn_tinh = _tinhtiendien or tinhtiendien
+    return fn_tinh(
+        tieu_thu,
+        tu_ngay=tu_ngay,
+        den_ngay=den_ngay,
+        loai_gia=ma_loai,
+        so_ho=so_ho_int,
+        bang_loai_gia=danh_muc,
+        san_luong_khung_gio=sl_khung_gio,
+        chi_so_dau_ky=chi_so_dau_ky,
+        chi_so_moc=chi_so_moc,
+        san_luong_giai_doan=san_luong_giai_doan,
+    )
+
+
+def lay_bang_khung_gio_theo_ngay(userevn):
+    """Đọc 1 lần bảng sản lượng khung giờ {date: (bt, td, cd)} cho userevn."""
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(daily_consumption)")
+        columns = {row[1] for row in cursor.fetchall()}
+        if not {"kwh_bt", "kwh_td", "kwh_cd"}.issubset(columns):
+            return {}
+
+        cursor.execute(
+            "SELECT ngay, kwh_bt, kwh_td, kwh_cd FROM daily_consumption WHERE userevn=?",
+            (userevn,),
+        )
+        ket_qua = {}
+        for row in cursor.fetchall():
+            ngay_dt = _chuan_hoa_ngay(row[0])
+            if ngay_dt is None:
+                continue
+            bt_raw = chuyen_doi_so(row[1])
+            td_raw = chuyen_doi_so(row[2])
+            cd_raw = chuyen_doi_so(row[3])
+            bt_dec = _to_decimal_non_neg(bt_raw)
+            td_dec = _to_decimal_non_neg(td_raw)
+            cd_dec = _to_decimal_non_neg(cd_raw)
+            if (
+                (bt_raw is not None and bt_dec is None)
+                or (td_raw is not None and td_dec is None)
+                or (cd_raw is not None and cd_dec is None)
+            ):
+                continue
+            if td_dec is not None or cd_dec is not None:
+                ket_qua[ngay_dt] = (
+                    bt_dec if bt_dec is not None else Decimal("0"),
+                    td_dec if td_dec is not None else Decimal("0"),
+                    cd_dec if cd_dec is not None else Decimal("0"),
+                )
+        return ket_qua
+    except Exception as e:
+        _LOGGER.warning(f"lay_bang_khung_gio_theo_ngay({userevn}): {e}")
+        return {}
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def tinh_ky_hien_tai_cong_to(
+    userevn,
+    *,
+    ngaydauky=1,
+    loai_gia=LOAI_GIA_MAC_DINH,
+    so_ho=SO_HO_MAC_DINH,
+    bang_loai_gia=None,
+    today=None,
+) -> dict:
+    """Tính sản lượng và tiền điện kỳ hiện tại dùng cùng quy tắc với sensor.py."""
+    danh_muc = bang_loai_gia or BIEU_GIA_MAC_DINH
+    ma_loai = loai_gia if loai_gia in danh_muc else LOAI_GIA_MAC_DINH
+    loai_cfg = danh_muc.get(ma_loai) or {}
+    ten_loai_gia = loai_cfg.get("ten", "")
+    so_ho_int = max(1, int(so_ho or SO_HO_MAC_DINH))
+
+    try:
+        ndk = max(1, min(31, int(ngaydauky or 1)))
+    except (TypeError, ValueError):
+        ndk = 1
+
+    today_date = _chuan_hoa_ngay(today) or date.today()
+    start_ky, _, end_ky, prev_end_ky = _khoang_ky_theo_ngay(ndk, today_date)
+
+    chi_so_tam_chot, ngay_tam_chot = laychisongaygannhat(
+        userevn, today_date.strftime("%Y-%m-%d"), reverse=True
+    )
+    chi_so_cuoi_ky = laychisongay(userevn, prev_end_ky.strftime("%Y-%m-%d"))
+    if chi_so_cuoi_ky is None or chi_so_cuoi_ky <= 0:
+        chi_so_cuoi_ky, _ = laychisongaygannhat(
+            userevn, prev_end_ky.strftime("%Y-%m-%d"), reverse=False
+        )
+
+    den_dem = min(today_date, end_ky)
+    rows_ky = laykhoangtieuthukynay(
+        userevn,
+        start_ky.strftime("%d-%m-%Y"),
+        den_dem.strftime("%d-%m-%Y"),
+    )
+    so_ngay = 0
+    tong_kwh_dec = Decimal("0")
+    max_row_date = None
+    for row in rows_ky:
+        ngay_dt = _chuan_hoa_ngay(row[0] if len(row) > 0 else None)
+        if ngay_dt is not None and (max_row_date is None or ngay_dt > max_row_date):
+            max_row_date = ngay_dt
+        kwh_val = chuyen_doi_so(row[2] if len(row) > 2 else None)
+        if kwh_val is not None and kwh_val > 0:
+            so_ngay += 1
+            tong_kwh_dec += Decimal(str(kwh_val))
+
+    ngay_tam_dt = _chuan_hoa_ngay(ngay_tam_chot)
+    tieu_thu = 0.0
+    den_ngay_dt = den_dem
+    chi_so_dau_ky = None
+    has_data = False
+
+    if ngay_tam_dt is not None and ngay_tam_dt < start_ky and not rows_ky:
+        has_data = False
+    elif (
+        chi_so_tam_chot is not None
+        and chi_so_cuoi_ky is not None
+        and chi_so_tam_chot > 0
+        and chi_so_cuoi_ky > 0
+    ):
+        den_ngay_dt = ngay_tam_dt or today_date
+        chi_so_dau_ky = chi_so_cuoi_ky
+        if chi_so_tam_chot > chi_so_cuoi_ky:
+            tieu_thu = round(chi_so_tam_chot - chi_so_cuoi_ky, 2)
+            has_data = True
+        else:
+            tieu_thu = 0.0
+            has_data = bool(rows_ky)
+    elif tong_kwh_dec > Decimal("0"):
+        tieu_thu = round(float(tong_kwh_dec), 2)
+        den_ngay_dt = max_row_date or den_dem
+        chi_so_dau_ky = None
+        has_data = True
+
+    tien_dien = 0
+    tien_truoc_thue = 0
+    thue = 0
+    nhan_thue = "Thuế GTGT"
+    chi_tiet = {}
+
+    if tieu_thu > 0:
+        tongtien, chi_tiet = tinh_tien_ky_cong_to(
+            userevn,
+            tieu_thu,
+            tu_ngay=start_ky,
+            den_ngay=den_ngay_dt,
+            loai_gia=ma_loai,
+            so_ho=so_ho_int,
+            bang_loai_gia=danh_muc,
+            chi_so_dau_ky=chi_so_dau_ky,
+        )
+        tien_dien = int(round(tongtien, 0)) if tongtien is not None else 0
+        tien_truoc_thue = chi_tiet.get("Tiền trước thuế", 0)
+        nhan_thue = next((k for k in chi_tiet if k.startswith("Thuế ")), "Thuế GTGT")
+        thue = chi_tiet.get(nhan_thue, 0)
+
+    if ndk == 1:
+        thang, nam = start_ky.month, start_ky.year
+    else:
+        thang, nam = end_ky.month, end_ky.year
+
+    return {
+        "account": userevn,
+        "has_data": has_data,
+        "ngaydauky": ndk,
+        "loai_gia": ma_loai,
+        "ten_loai_gia": ten_loai_gia,
+        "so_ho": so_ho_int,
+        "tu_ngay": start_ky.strftime("%d-%m-%Y"),
+        "den_ngay": den_ngay_dt.strftime("%d-%m-%Y"),
+        "ket_thuc_ky": end_ky.strftime("%d-%m-%Y"),
+        "thang": thang,
+        "nam": nam,
+        "so_ngay": so_ngay,
+        "tieu_thu_kwh": tieu_thu,
+        "tien_dien": tien_dien,
+        "tien_truoc_thue": tien_truoc_thue,
+        "thue": thue,
+        "nhan_thue": nhan_thue,
+        "chi_so_dau_ky": chi_so_dau_ky,
+        "chi_so_tam_chot": (
+            chi_so_tam_chot if chi_so_tam_chot is not None and chi_so_tam_chot > 0 else None
+        ),
+        "chi_tiet": chi_tiet,
+    }
+
+
+def _tao_san_luong_giai_doan_tich_luy(period_start, ngay_dt, loai_cfg, period_days, kieu, tou_map):
+    """Tạo san_luong_giai_doan theo tổng kWh từng đoạn khi thiếu chỉ số chốt."""
+    bang_bieu = loai_cfg.get("phien_ban") or ()
+    if not bang_bieu:
+        return None
+    giai_doan = _chia_giai_doan(period_start, ngay_dt, bang_bieu)
+    if len(giai_doan) <= 1:
+        return None
+
+    has_any_tou = kieu == KIEU_KHUNG_GIO and any(d in tou_map for d, _ in period_days)
+    result = []
+    for seg_start, seg_end, _ in giai_doan:
+        if has_any_tou:
+            bt_s = Decimal("0")
+            td_s = Decimal("0")
+            cd_s = Decimal("0")
+            seg_has_tou = False
+            seg_kwh = Decimal("0")
+            for d, kwh_d in period_days:
+                if seg_start <= d <= seg_end:
+                    seg_kwh += kwh_d
+                    if d in tou_map:
+                        seg_has_tou = True
+                        b, t, c = tou_map[d]
+                        bt_s += b
+                        td_s += t
+                        cd_s += c
+            if seg_has_tou:
+                result.append({"bt": _so_sach(bt_s), "td": _so_sach(td_s), "cd": _so_sach(cd_s)})
+            else:
+                result.append(_so_sach(seg_kwh))
+        else:
+            seg_kwh = sum((kwh_d for d, kwh_d in period_days if seg_start <= d <= seg_end), Decimal("0"))
+            result.append(_so_sach(seg_kwh))
+    return result
+
+
+def tinh_chi_phi_theo_ngay(
+    userevn,
+    rows,
+    *,
+    ngaydauky=1,
+    loai_gia=LOAI_GIA_MAC_DINH,
+    so_ho=SO_HO_MAC_DINH,
+    bang_loai_gia=None,
+):
+    """Tính tiền điện theo ngày và tiền lũy kế theo kỳ từ cùng biểu giá với sensor.py."""
+    danh_muc = bang_loai_gia or BIEU_GIA_MAC_DINH
+    ma_loai = loai_gia if loai_gia in danh_muc else LOAI_GIA_MAC_DINH
+    loai_cfg = danh_muc.get(ma_loai) or {}
+    kieu = loai_cfg.get("kieu", KIEU_BAC_THANG)
+    so_ho_int = max(1, int(so_ho or SO_HO_MAC_DINH))
+
+    try:
+        ndk = max(1, min(31, int(ngaydauky or 1)))
+    except (TypeError, ValueError):
+        ndk = 1
+
+    parsed = []
+    chi_so_theo_ngay = {}
+    for row in rows or ():
+        try:
+            raw_ngay = row[0] if len(row) > 0 else ""
+            ngay_dt = _chuan_hoa_ngay(raw_ngay)
+            if ngay_dt is None:
+                continue
+            chi_so_val = chuyen_doi_so(row[1] if len(row) > 1 else None)
+            chi_so = chi_so_val if chi_so_val is not None else 0.0
+            if chi_so > 0:
+                chi_so_theo_ngay[ngay_dt] = chi_so
+            tieu_thu_val = chuyen_doi_so(row[2] if len(row) > 2 else None)
+            tieu_thu = tieu_thu_val if tieu_thu_val is not None and tieu_thu_val > 0 else 0.0
+            parsed.append((ngay_dt, ngay_dt.strftime("%d-%m-%Y"), chi_so, tieu_thu))
+        except Exception as row_ex:
+            _LOGGER.warning("Bỏ qua dòng tiêu thụ lỗi %s: %s", row, row_ex)
+            continue
+
+    # Bắt buộc sắp xếp theo datetime.date (laykhoangtieuthukynay sort theo chuỗi dd-mm-yyyy).
+    parsed.sort(key=lambda item: item[0])
+
+    tou_map = lay_bang_khung_gio_theo_ngay(userevn) if kieu == KIEU_KHUNG_GIO else {}
+
+    def _no_tou_lookup(*_args):
+        return None
+
+    moc_doi_gia = []
+    if kieu != KIEU_BAC_THANG:
+        for pb in loai_cfg.get("phien_ban", []):
+            ngay_hl = _chuan_hoa_ngay(pb.get("tu_ngay"))
+            if ngay_hl is not None:
+                moc_doi_gia.append(ngay_hl)
+
+    ket_qua = []
+    current_period_start = None
+    chi_so_dau_ky = None
+    cum_kwh_dec = Decimal("0")
+    prev_cum_cost = 0
+    cum_bt = Decimal("0")
+    cum_td = Decimal("0")
+    cum_cd = Decimal("0")
+    has_period_tou = False
+    period_days = []
+
+    for ngay_dt, ngay_str, chi_so, tieu_thu in parsed:
+        period_start, _, _, prev_end_ky = _khoang_ky_theo_ngay(ndk, ngay_dt)
+        if period_start != current_period_start:
+            current_period_start = period_start
+            chi_so_dau_ky = chi_so_theo_ngay.get(prev_end_ky)
+            cum_kwh_dec = Decimal("0")
+            prev_cum_cost = 0
+            cum_bt = Decimal("0")
+            cum_td = Decimal("0")
+            cum_cd = Decimal("0")
+            has_period_tou = False
+            period_days = []
+
+        tieu_thu_dec = Decimal(str(tieu_thu))
+        if tieu_thu > 0:
+            cum_kwh_dec += tieu_thu_dec
+            period_days.append((ngay_dt, tieu_thu_dec))
+            if ngay_dt in tou_map:
+                b, t, c = tou_map[ngay_dt]
+                cum_bt += b
+                cum_td += t
+                cum_cd += c
+                has_period_tou = True
+
+            tou_arg = (
+                {
+                    "bt": _so_sach(cum_bt),
+                    "td": _so_sach(cum_td),
+                    "cd": _so_sach(cum_cd),
+                }
+                if has_period_tou
+                else None
+            )
+
+            sl_giai_doan = None
+            if kieu != KIEU_BAC_THANG and any(period_start < m <= ngay_dt for m in moc_doi_gia):
+                thieu_moc = chi_so_dau_ky is None or any(
+                    (m - timedelta(days=1)) not in chi_so_theo_ngay
+                    for m in moc_doi_gia
+                    if period_start < m <= ngay_dt
+                )
+                if thieu_moc:
+                    sl_giai_doan = _tao_san_luong_giai_doan_tich_luy(
+                        period_start, ngay_dt, loai_cfg, period_days, kieu, tou_map
+                    )
+
+            tongtien, _ = tinh_tien_ky_cong_to(
+                userevn,
+                float(cum_kwh_dec),
+                tu_ngay=period_start,
+                den_ngay=ngay_dt,
+                loai_gia=ma_loai,
+                so_ho=so_ho_int,
+                bang_loai_gia=danh_muc,
+                chi_so_dau_ky=chi_so_dau_ky,
+                chi_so_theo_ngay=chi_so_theo_ngay,
+                san_luong_khung_gio=tou_arg,
+                san_luong_giai_doan=sl_giai_doan,
+                _lay_san_luong_khung_gio=_no_tou_lookup,
+            )
+            cum_cost = int(round(tongtien, 0)) if tongtien is not None else prev_cum_cost
+            daily_cost = max(0, cum_cost - prev_cum_cost)
+            avg_price = int(round(daily_cost / tieu_thu))
+            prev_cum_cost = cum_cost
+        else:
+            cum_cost = prev_cum_cost
+            daily_cost = 0
+            avg_price = 0
+
+        ket_qua.append({
+            "Ngày": ngay_str,
+            "Điện tiêu thụ (kWh)": tieu_thu,
+            "Tiền điện (VND)": daily_cost,
+            "Tiền lũy kế kỳ (VND)": cum_cost,
+            "Tiêu thụ lũy kế kỳ (kWh)": round(float(cum_kwh_dec), 2),
+            "Đơn giá TB (VND/kWh)": avg_price,
+            "Kỳ": period_start.isoformat(),
+            "CHISO": chi_so,
+        })
+
+    return ket_qua

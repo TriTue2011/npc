@@ -2,19 +2,22 @@
 // ĐẢM BẢO: Không gọi showConfigModal() khi load trang!
 // Chỉ gán onclick cho nút Config:
 function addAccount(userevn = '', passevn = '', server = '') {
+  const accountsList = document.getElementById('accountsList');
+  if (!accountsList) return;
+
   const row = document.createElement('div');
   row.className = 'account-row flex gap-2 mb-2';
   // Tạo input user
   const userInput = document.createElement('input');
   userInput.type = 'text';
-  userInput.placeholder = 'User EVN';
+  userInput.placeholder = 'Tài khoản EVN';
   userInput.value = userevn;
   userInput.required = true;
   userInput.className = 'p-2 rounded border bg-gray-900 text-white flex-1 min-w-0 max-w-[180px]';
   // Tạo input pass
   const passInput = document.createElement('input');
   passInput.type = 'password';
-  passInput.placeholder = 'Password';
+  passInput.placeholder = 'Mật khẩu';
   passInput.value = passevn;
   passInput.required = true;
   passInput.className = 'p-2 rounded border bg-gray-900 text-white flex-1 min-w-0 max-w-[180px]';
@@ -25,7 +28,7 @@ function addAccount(userevn = '', passevn = '', server = '') {
   serverOptions.forEach(opt => {
     const option = document.createElement('option');
     option.value = opt;
-    option.textContent = opt ? opt.toUpperCase() : '-- Server --';
+    option.textContent = opt ? opt.toUpperCase() : '-- Tổng công ty --';
     if (opt === server) option.selected = true;
     serverSelect.appendChild(option);
   });
@@ -41,16 +44,20 @@ function addAccount(userevn = '', passevn = '', server = '') {
   row.appendChild(passInput);
   row.appendChild(serverSelect);
   row.appendChild(removeBtn);
-  document.getElementById('accountsList').appendChild(row);
+  accountsList.appendChild(row);
 }
 
-document.getElementById('addAccountBtn').onclick = function(e) {
-  e.preventDefault();
-  addAccount();
-};
+const addAccountBtn = document.getElementById('addAccountBtn');
+if (addAccountBtn) {
+  addAccountBtn.onclick = function(e) {
+    e.preventDefault();
+    addAccount();
+  };
+}
 
 function showMsg(msg, error) {
   const el = document.getElementById('msg');
+  if (!el) return;
   el.textContent = msg;
   el.className = 'msg' + (error ? ' error' : '');
 }
@@ -61,140 +68,129 @@ function getBaseUrl() {
   return match ? match[0] : '';
 }
 
+function collectConfigFromForm() {
+  const gemini_api_key = document.getElementById('gemini_api_key')?.value.trim() || '';
+  const gemini_model = document.getElementById('gemini_model')?.value.trim() || '';
+  const accounts = [];
+  document.querySelectorAll('.account-row').forEach(row => {
+    const inputs = row.querySelectorAll('input, select');
+    if (inputs.length < 3) return;
+    const userevn = inputs[0].value.trim();
+    const passevn = inputs[1].value.trim();
+    const server = inputs[2].tagName === 'SELECT' ? inputs[2].value.trim() : (inputs[2].value.trim() || '');
+    if (userevn && passevn) accounts.push({userevn, passevn, server});
+  });
+  const threadId = document.getElementById('threadId')?.value.trim() || '';
+  const type = document.getElementById('type')?.value.trim() || '';
+  const accountSelection = document.getElementById('accountSelection')?.value.trim() || '';
+  const urlzalo = document.getElementById('urlzalo')?.value.trim() || '';
+  const telegram_token = document.getElementById('telegram_token')?.value.trim() || '';
+  const telegram_chat_id = document.getElementById('telegram_chat_id')?.value.trim() || '';
+  const telegram_thread_id = document.getElementById('telegram_thread_id')?.value.trim() || '';
+
+  if (!gemini_api_key || !gemini_model) {
+    showMsg('Vui lòng nhập đủ Gemini API Key và Model!', true);
+    return null;
+  }
+  if (accounts.length === 0) {
+    showMsg('Phải có ít nhất 1 tài khoản!', true);
+    return null;
+  }
+  return {
+    accounts_json: JSON.stringify(accounts),
+    gemini_api_key,
+    gemini_model,
+    threadId,
+    type,
+    accountSelection,
+    urlzalo,
+    telegram_token,
+    telegram_chat_id,
+    telegram_thread_id
+  };
+}
+
 async function loadConfig() {
   try {
     const res = await fetch(getBaseUrl() + '/config/data/options.json');
     if (!res.ok) throw new Error('Không thể tải options.json');
     const data = await res.json();
-    document.getElementById('gemini_api_key').value = data.gemini_api_key || '';
-    document.getElementById('accountsList').innerHTML = '';
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+    setVal('gemini_api_key', data.gemini_api_key || '');
+    const accountsList = document.getElementById('accountsList');
+    if (accountsList) accountsList.innerHTML = '';
     let accounts = [];
     try { accounts = JSON.parse(data.accounts_json || '[]'); } catch {}
     accounts.forEach(acc => addAccount(acc.userevn, acc.passevn, acc.server));
-    document.getElementById('gemini_model').value = data.gemini_model || 'gemini-2.0-flash';
-    document.getElementById('threadId').value = data.threadId || '';
-    document.getElementById('type').value = data.type || '';
-    document.getElementById('accountSelection').value = data.accountSelection || '';
-    document.getElementById('urlzalo').value = data.urlzalo || '';
-    document.getElementById('telegram_token').value = data.telegram_token || '';
-    document.getElementById('telegram_chat_id').value = data.telegram_chat_id || '';
-    document.getElementById('telegram_thread_id').value = data.telegram_thread_id || '';
+    setVal('gemini_model', data.gemini_model || 'gemini-2.0-flash');
+    setVal('threadId', data.threadId || '');
+    setVal('type', data.type || '');
+    setVal('accountSelection', data.accountSelection || '');
+    setVal('urlzalo', data.urlzalo || '');
+    setVal('telegram_token', data.telegram_token || '');
+    setVal('telegram_chat_id', data.telegram_chat_id || '');
+    setVal('telegram_thread_id', data.telegram_thread_id || '');
   } catch (e) {
     showMsg('Không thể tải options.json: ' + e.message, true);
   }
 }
 
-document.getElementById('configForm').onsubmit = async function(e) {
-  e.preventDefault();
-  const gemini_api_key = document.getElementById('gemini_api_key').value.trim();
-  const gemini_model = document.getElementById('gemini_model').value.trim();
-  const accounts = [];
-  document.querySelectorAll('.account-row').forEach(row => {
-    const inputs = row.querySelectorAll('input, select');
-    const userevn = inputs[0].value.trim();
-    const passevn = inputs[1].value.trim();
-    const server = inputs[2].tagName === 'SELECT' ? inputs[2].value.trim() : (inputs[2].value.trim() || '');
-    if (userevn && passevn) accounts.push({userevn, passevn, server});
-  });
-  const threadId = document.getElementById('threadId').value.trim();
-  const type = document.getElementById('type').value.trim();
-  const accountSelection = document.getElementById('accountSelection').value.trim();
-  const urlzalo = document.getElementById('urlzalo').value.trim();
-  const telegram_token = document.getElementById('telegram_token').value.trim();
-  const telegram_chat_id = document.getElementById('telegram_chat_id').value.trim();
-  const telegram_thread_id = document.getElementById('telegram_thread_id').value.trim();
-  if (!gemini_api_key || !gemini_model) {
-    showMsg('Vui lòng nhập đủ Gemini API Key và Model!', true); return;
-  }
-  if (accounts.length === 0) {
-    showMsg('Phải có ít nhất 1 tài khoản!', true); return;
-  }
-  const config = {
-    accounts_json: JSON.stringify(accounts),
-    gemini_api_key,
-    gemini_model,
-    threadId,
-    type,
-    accountSelection,
-    urlzalo,
-    telegram_token,
-    telegram_chat_id,
-    telegram_thread_id
+const configForm = document.getElementById('configForm');
+if (configForm) {
+  configForm.onsubmit = async function(e) {
+    e.preventDefault();
+    const config = collectConfigFromForm();
+    if (!config) return;
+    try {
+      const res = await fetch(getBaseUrl() + '/config/data/options.json', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(config)
+      });
+      if (!res.ok) throw new Error('Lưu thất bại!');
+      showMsg('Đã lưu cấu hình thành công!');
+    } catch (e) {
+      showMsg('Lỗi khi lưu: ' + e.message, true);
+    }
   };
-  try {
-    const res = await fetch(getBaseUrl() + '/config/data/options.json', {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(config)
-    });
-    if (!res.ok) throw new Error('Lưu thất bại!');
-    showMsg('Đã lưu cấu hình thành công!');
-  } catch (e) {
-    showMsg('Lỗi khi lưu: ' + e.message, true);
-  }
-};
+}
 
-document.getElementById('saveAndRestartBtn').onclick = async function(e) {
-  e.preventDefault();
-  const gemini_api_key = document.getElementById('gemini_api_key').value.trim();
-  const gemini_model = document.getElementById('gemini_model').value.trim();
-  const accounts = [];
-  document.querySelectorAll('.account-row').forEach(row => {
-    const inputs = row.querySelectorAll('input, select');
-    const userevn = inputs[0].value.trim();
-    const passevn = inputs[1].value.trim();
-    const server = inputs[2].tagName === 'SELECT' ? inputs[2].value.trim() : (inputs[2].value.trim() || '');
-    if (userevn && passevn) accounts.push({userevn, passevn, server});
-  });
-  const threadId = document.getElementById('threadId').value.trim();
-  const type = document.getElementById('type').value.trim();
-  const accountSelection = document.getElementById('accountSelection').value.trim();
-  const urlzalo = document.getElementById('urlzalo').value.trim();
-  const telegram_token = document.getElementById('telegram_token').value.trim();
-  const telegram_chat_id = document.getElementById('telegram_chat_id').value.trim();
-  const telegram_thread_id = document.getElementById('telegram_thread_id').value.trim();
-  if (!gemini_api_key || !gemini_model) {
-    showMsg('Vui lòng nhập đủ Gemini API Key và Model!', true); return;
-  }
-  if (accounts.length === 0) {
-    showMsg('Phải có ít nhất 1 tài khoản!', true); return;
-  }
-  const config = {
-    accounts_json: JSON.stringify(accounts),
-    gemini_api_key,
-    gemini_model,
-    threadId,
-    type,
-    accountSelection,
-    urlzalo,
-    telegram_token,
-    telegram_chat_id,
-    telegram_thread_id
+const saveAndRestartBtn = document.getElementById('saveAndRestartBtn');
+if (saveAndRestartBtn) {
+  saveAndRestartBtn.onclick = async function(e) {
+    e.preventDefault();
+    const config = collectConfigFromForm();
+    if (!config) return;
+    try {
+      const res = await fetch(getBaseUrl() + '/config/data/options.json', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(config)
+      });
+      if (!res.ok) throw new Error('Lưu thất bại!');
+      // Gọi API khởi động lại
+      const restartRes = await fetch(getBaseUrl() + '/restart', {method: 'POST'});
+      if (!restartRes.ok) throw new Error('Không thể khởi động lại!');
+      showMsg('Đã lưu và gửi yêu cầu khởi động lại thành công!');
+    } catch (e) {
+      showMsg('Lỗi khi lưu hoặc khởi động lại: ' + e.message, true);
+    }
   };
-  try {
-    const res = await fetch(getBaseUrl() + '/config/data/options.json', {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(config)
-    });
-    if (!res.ok) throw new Error('Lưu thất bại!');
-    // Gọi API khởi động lại
-    const restartRes = await fetch(getBaseUrl() + '/restart', {method: 'POST'});
-    if (!restartRes.ok) throw new Error('Không thể khởi động lại!');
-    showMsg('Đã lưu và gửi yêu cầu khởi động lại thành công!');
-  } catch (e) {
-    showMsg('Lỗi khi lưu hoặc khởi động lại: ' + e.message, true);
-  }
-};
+}
 
 async function fetchLogs() {
+  const logsEl = document.getElementById('logs');
+  if (!logsEl) return;
   try {
     const res = await fetch(getBaseUrl() + '/logs');
     if (!res.ok) throw new Error('Không thể tải logs');
     const text = await res.text();
-    document.getElementById('logs').textContent = text;
+    logsEl.textContent = text;
   } catch (e) {
-    document.getElementById('logs').textContent = 'Không thể tải logs: ' + e.message;
+    logsEl.textContent = 'Không thể tải logs: ' + e.message;
   }
 }
 
@@ -203,7 +199,9 @@ let configLogsInterval = null;
 
 // Khi mở modal thì load config và logs
 function showConfigModal() {
-  document.getElementById('configModal').classList.remove('hidden');
+  const configModal = document.getElementById('configModal');
+  if (!configModal) return;
+  configModal.classList.remove('hidden');
   loadConfig();
   fetchLogs();
   if (configLogsInterval) clearInterval(configLogsInterval);
@@ -212,7 +210,8 @@ function showConfigModal() {
 
 // Khi đóng modal thì dừng logs interval
 function closeConfigModal() {
-  document.getElementById('configModal').classList.add('hidden');
+  const configModal = document.getElementById('configModal');
+  if (configModal) configModal.classList.add('hidden');
   if (configLogsInterval) clearInterval(configLogsInterval);
   configLogsInterval = null;
 }
@@ -230,7 +229,7 @@ function insertGeminiApiKeyNote() {
     note.style.marginTop = '2px';
     apiKeyInput.parentNode.insertBefore(note, apiKeyInput.nextSibling);
   }
-  note.textContent = 'Lưu ý: Đối với server NPC và SPC, bạn phải điền đúng Gemini API Key. Các server khác có thể điền bừa.';
+  note.textContent = 'Lưu ý: Đối với tổng công ty NPC và SPC, bạn phải điền đúng Gemini API Key. Các tổng công ty khác có thể điền bừa.';
 }
 
 // Thêm ghi chú cho Gemini Model

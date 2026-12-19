@@ -14,14 +14,12 @@ from .const import (
     LOAI_GIA_MAC_DINH,
     SO_HO_MAC_DINH,
     BIEU_GIA_MAC_DINH,
-    KIEU_BAC_THANG,
-    KIEU_KHUNG_GIO,
 )
 from .utils import tinhngaydauky, laychisongay, laydientieuthungay, \
     laydientieuthuthang, laykhoangtieuthukynay, tinhtiendien, \
     layhoadon, set_lancapnhapcuoi, get_lancapnhapcuoi, \
     laylichcatdien, laychisongaygannhat, lay_thongbao, \
-    lay_san_luong_khung_gio, _chuan_hoa_ngay
+    lay_san_luong_khung_gio, tinh_tien_ky_cong_to
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -201,75 +199,22 @@ class EVNSensor(CoordinatorEntity, SensorEntity):
         self._attributes = {}
 
     def _tinh_tien_ky(self, tieu_thu, tu_ngay, den_ngay, chi_so_dau_ky=None):
-        """Tính tiền điện cho một kỳ theo loại giá, số hộ và dữ liệu khung giờ/mốc chỉ số."""
+        """Tính tiền điện cho một kỳ qua hàm dùng chung với WebUI API."""
         domain_data = self.coordinator.hass.data.get(DOMAIN, {}) or {}
         tariff_data = domain_data.get("tariff_data") or {}
         bang_loai_gia = tariff_data.get("loai_gia") or BIEU_GIA_MAC_DINH
-        ma_loai = self._loai_gia if self._loai_gia in bang_loai_gia else LOAI_GIA_MAC_DINH
-        loai_cfg = bang_loai_gia.get(ma_loai)
-        kieu = loai_cfg.get("kieu", KIEU_BAC_THANG) if loai_cfg else KIEU_BAC_THANG
-
-        d_tu = _chuan_hoa_ngay(tu_ngay)
-        d_den = _chuan_hoa_ngay(den_ngay)
-
-        chi_so_moc = None
-        if (
-            loai_cfg
-            and kieu != KIEU_BAC_THANG
-            and d_tu is not None
-            and d_den is not None
-            and d_tu < d_den
-            and chi_so_dau_ky is not None
-        ):
-            chi_so_moc_map = {}
-            for pb in loai_cfg.get("phien_ban", []):
-                ngay_hl = _chuan_hoa_ngay(pb.get("tu_ngay"))
-                if ngay_hl is not None and d_tu < ngay_hl <= d_den:
-                    ngay_chot = ngay_hl - timedelta(days=1)
-                    cs = laychisongay(self._userevn, ngay_chot.strftime("%Y-%m-%d"))
-                    if cs is not None:
-                        chi_so_moc_map[ngay_hl.isoformat()] = cs
-            if chi_so_moc_map:
-                chi_so_moc = chi_so_moc_map
-
-        sl_khung_gio = None
-        if kieu == KIEU_KHUNG_GIO and d_tu is not None and d_den is not None:
-            sl_khung_gio = lay_san_luong_khung_gio(
-                self._userevn,
-                d_tu.strftime("%d-%m-%Y"),
-                d_den.strftime("%d-%m-%Y"),
-            )
-            if sl_khung_gio is not None:
-                try:
-                    tieu_thu_val = float(tieu_thu)
-                    tong_tou = (
-                        float(sl_khung_gio.get("bt") or 0)
-                        + float(sl_khung_gio.get("td") or 0)
-                        + float(sl_khung_gio.get("cd") or 0)
-                    )
-                    if abs(tong_tou - tieu_thu_val) > max(2.0, tieu_thu_val * 0.05):
-                        _LOGGER.debug(
-                            "Sản lượng khung giờ (%.2f) lệch tổng tiêu thụ (%.2f) "
-                            "kỳ %s..%s, dùng giá bt",
-                            tong_tou,
-                            tieu_thu_val,
-                            tu_ngay,
-                            den_ngay,
-                        )
-                        sl_khung_gio = None
-                except (TypeError, ValueError):
-                    sl_khung_gio = None
-
-        return tinhtiendien(
+        return tinh_tien_ky_cong_to(
+            self._userevn,
             tieu_thu,
             tu_ngay=tu_ngay,
             den_ngay=den_ngay,
-            loai_gia=ma_loai,
+            loai_gia=self._loai_gia,
             so_ho=self._so_ho,
             bang_loai_gia=bang_loai_gia,
-            san_luong_khung_gio=sl_khung_gio,
             chi_so_dau_ky=chi_so_dau_ky,
-            chi_so_moc=chi_so_moc,
+            _tinhtiendien=tinhtiendien,
+            _laychisongay=laychisongay,
+            _lay_san_luong_khung_gio=lay_san_luong_khung_gio,
         )
 
     async def async_added_to_hass(self):

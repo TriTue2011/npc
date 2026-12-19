@@ -20,7 +20,6 @@
     <link rel="stylesheet" href="assets/css/responsive-improvements.css">
 
     <!-- PWA Support -->
-    <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#e961ab">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -53,49 +52,54 @@
                 <h1 class="text-xl md:text-xl font-bold">EVN MONITOR</h1>
             </div>
             <div class="flex flex-col md:flex-row space-y-2 md:space-y-0 md:space-x-3 w-full md:w-auto">
-                <select id="accountSelect" class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm">
+                <select id="accountSelect" aria-label="Chọn công tơ" class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm">
                     <!-- Options will be populated by JavaScript -->
                 </select>
-                <select id="monthSelect" class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm">
+                <select id="monthSelect" aria-label="Chọn tháng xem chi tiết ngày" class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm">
                     <!-- Options will be populated by JavaScript -->
                 </select>
-                <select id="yearSelect" class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm">
+                <select id="yearSelect" aria-label="Lọc theo năm" class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm">
                     <option value="all">Tất cả các năm</option>
                     <!-- Options will be populated by JavaScript -->
                 </select>
-                <div class="header-buttons-container flex flex-row w-full md:w-auto gap-2">
-                    <div class="billing-cycle-info flex items-center gap-2 px-2 py-1 rounded-lg bg-gray-800 text-xs md:text-sm flex-1 md:flex-none">
+                <div class="header-buttons-container flex flex-wrap gap-2 w-full md:w-auto md:flex-nowrap md:items-center">
+                    <div class="billing-cycle-info flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-800 text-sm md:flex-none">
                         <i class="fas fa-calendar-check text-green-400"></i>
-                        <span>Theo tháng dương lịch: Từ đầu tháng đến cuối tháng</span>
+                        <span>Đầu tháng – cuối tháng</span>
                     </div>
-                    <button id="billingCycleBtn" class="btn text-xs md:text-sm px-2 py-1 flex-1 md:flex-none">
-                        <i class="fas fa-calendar-alt mr-1"></i>
-                        Cấu hình chu kỳ
-                    </button>
-                    <div class="flex-1 md:flex-none">
-                        <select id="themeSelect"
-                            class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm theme-selector h-8 md:h-auto min-h-[32px]">
-                            <option value="dark-gradient">🌙 Dark Gradient</option>
-                            <option value="cyberpunk">⚡ Cyberpunk 2025</option>
-                            <option value="neon-dreams">🌈 Neon Dreams</option>
-                            <option value="aurora-borealis">✨ Aurora Borealis</option>
+                    <button id="billingCycleBtn" type="button" class="btn text-sm px-3 py-2 md:flex-none"><i class="fas fa-calendar-alt"></i><span>Cấu hình chu kỳ</span></button>
+                    <div class="theme-select-wrap">
+                        <select id="themeSelect" aria-label="Chọn giao diện màu"
+                            class="p-2 rounded-lg bg-gray-800 text-white w-full md:w-auto text-sm theme-selector">
+                            <option value="dark-gradient">🌙 Tối chuyển sắc</option>
+                            <option value="cyberpunk">⚡ Cyberpunk</option>
+                            <option value="neon-dreams">🌈 Đêm Neon</option>
+                            <option value="aurora-borealis">✨ Cực quang</option>
                             <option value="synthwave">🌆 Synthwave</option>
-                            <option value="glassmorphism">🔮 Glassmorphism</option>
-                            <option value="neubrutalism">🔥 Neubrutalism</option>
-                            <option value="matrix-rain">💚 Matrix Rain</option>
-                            <option value="sunset-vibes">🌅 Sunset Vibes</option>
-                            <option value="ocean-depth">🌊 Ocean Depth</option>
-                            <option value="midnight-purple">💜 Midnight Purple</option>
-                            <option value="golden-hour">🌟 Golden Hour</option>
-                            <option value="forest-mist">🌲 Forest Mist</option>
-                            <option value="cosmic-dust">🪐 Cosmic Dust</option>
-                            <option value="tokyo-night">🗾 Tokyo Night</option>
-                            <option value="minimal-light">☀️ Minimal Light</option>
+                            <option value="glassmorphism">🔮 Kính mờ</option>
+                            <option value="neubrutalism">🔥 Tương phản mạnh</option>
+                            <option value="matrix-rain">💚 Ma trận xanh</option>
+                            <option value="sunset-vibes">🌅 Hoàng hôn</option>
+                            <option value="ocean-depth">🌊 Đại dương</option>
+                            <option value="midnight-purple">💜 Tím nửa đêm</option>
+                            <option value="golden-hour">🌟 Giờ vàng</option>
+                            <option value="forest-mist">🌲 Sương rừng</option>
+                            <option value="cosmic-dust">🪐 Vũ trụ</option>
+                            <option value="tokyo-night">🗾 Đêm Tokyo</option>
+                            <option value="minimal-light">☀️ Sáng tối giản</option>
                         </select>
                     </div>
                 </div>
             </div>
-        </div> <!-- Main Grid -->
+        </div>
+        <div id="appStatusBanner" class="status-banner hidden" role="status" aria-live="polite">
+            <div class="status-banner-content">
+                <i id="appStatusIcon" class="fas fa-exclamation-triangle"></i>
+                <span id="appStatusMessage"></span>
+            </div>
+            <button id="appStatusRetryBtn" type="button" class="btn btn-sm status-retry-btn hidden">Thử lại</button>
+        </div>
+        <!-- Main Grid -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"> <!-- Summary Card -->
             <div class="card p-2 col-span-1"> <!-- Header with title -->
                 <div class="flex items-center justify-between mb-2">
@@ -131,24 +135,25 @@
 
 
                 <!-- Recent Months Summary - Inside same card -->
-                <div class="grid grid-cols-2 gap-1" id="summaryContainer">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" id="summaryContainer">
                     <!-- Summary cards will be populated by JavaScript -->
                 </div>
             </div><!-- Monthly Chart Card -->
             <div class="card p-3 col-span-1 md:col-span-2">
                 <h3 class="text-base font-semibold mb-2">Tiêu Thụ Hàng Tháng</h3>
-                <div class="flex items-center justify-between mb-2 gap-2">
+                <div class="chart-toolbar flex flex-wrap items-center justify-between mb-2 gap-2">
                     <div class="filter-segment flex-shrink-0">
-                        <button class="btn filter-btn text-xs px-2 py-1" data-range="7">7 ngày</button>
-                        <button class="btn filter-btn text-xs px-2 py-1" data-range="30">30 ngày</button>
-                        <button class="btn filter-btn text-xs px-2 py-1" data-range="90">90 ngày</button>
+                        <button type="button" class="btn filter-btn text-sm px-3 py-2" data-range="7">7 ngày</button>
+                        <button type="button" class="btn filter-btn text-sm px-3 py-2" data-range="30">30 ngày</button>
+                        <button type="button" class="btn filter-btn text-sm px-3 py-2" data-range="90">90 ngày</button>
                     </div>
                     <div class="flex-shrink-0">
-                        <button id="toggleDetailTable" class="btn text-xs px-2 py-1">Hiện bảng chi tiết</button>
+                        <button id="toggleDetailTable" type="button" class="btn text-sm px-3 py-2">Xem bảng chi tiết</button>
                     </div>
                 </div>
                 <div class="chart-container monthly-chart">
                     <canvas id="monthlyChart"></canvas>
+                    <div id="monthlyChartEmpty" class="chart-empty hidden">Chưa có dữ liệu tiêu thụ hàng tháng</div>
                 </div>
             </div> <!-- Search Card -->
             <div class="card search-card p-3 col-span-1">
@@ -176,13 +181,19 @@
                 <h3 class="text-base font-semibold mb-2">Tiêu Thụ Hàng Ngày</h3>
                 <div class="chart-container daily-chart">
                     <canvas id="dailyChart"></canvas>
+                    <div id="dailyChartEmpty" class="chart-empty hidden">Chưa có dữ liệu tiêu thụ hàng ngày</div>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Loading Spinner -->
-    <div class="loader" id="mainLoader"></div>
+    <div class="loader-overlay" id="mainLoader" style="display:none;" role="status" aria-live="polite">
+        <div class="loader-pill">
+            <span class="loader-spinner" aria-hidden="true"></span>
+            <span>Đang tải dữ liệu...</span>
+        </div>
+    </div>
 
     <!-- Responsive Data Summary Bar (mobile only) -->
     <div id="summaryBar"
@@ -205,7 +216,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3 class="modal-title">Chi Tiết Tiêu Thụ Điện</h3>
-                <button id="modalCloseBtn" class="modal-close">&times;</button>
+                <button id="modalCloseBtn" type="button" class="modal-close" aria-label="Đóng">&times;</button>
             </div>
 
             <!-- Statistics Summary (Fixed) -->
@@ -237,8 +248,8 @@
         <div style="padding:0 1.5rem 1.5rem 1.5rem;">
             <div class="flex items-center justify-between py-3 border-b border-gray-700">
                 <h3 class="text-lg font-semibold"><i class="fas fa-sliders-h"></i> Cấu hình tài khoản</h3>
-                <button id="closeConfigModal" type="button"
-                    style="font-size:2rem;line-height:1;color:#fff;background:none;border:none;outline:none;cursor:pointer;">&times;</button>
+                <button id="closeConfigModal" type="button" aria-label="Đóng"
+                    style="font-size:2rem;line-height:1;color:#fff;background:none;border:none;outline:none;cursor:pointer;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;">&times;</button>
             </div>
             <div class="modal-body pt-3">
                 <form id="configForm">
@@ -272,7 +283,7 @@
                     </div>
                     <div class="msg mt-3" id="msg"></div>
                     <div class="mt-6">
-                        <h4 class="text-base font-semibold mb-2">Logs</h4>
+                        <h4 class="text-base font-semibold mb-2">Nhật ký</h4>
                         <pre id="logs"
                             class="bg-gray-900 text-gray-100 p-3 rounded max-h-60 overflow-auto text-sm"></pre>
                     </div>

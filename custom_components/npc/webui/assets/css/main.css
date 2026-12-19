@@ -1,6 +1,10 @@
 /* Thống Kê Điện 2025 - Main Styles */
 
 /* Base Styles */
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
 body {
     font-family: 'Inter', sans-serif;
     background: linear-gradient(135deg, #1a1a2e 0%, #2d2d44 100%);
@@ -8,6 +12,7 @@ body {
     transition: background 0.5s, color 0.5s;
     margin: 0;
     padding: 8px;
+    overflow-x: hidden;
     /* Hiệu ứng nền động gradient */
     background-size: 200% 200%;
     animation: gradientMove 12s ease-in-out infinite;
@@ -189,35 +194,36 @@ select:hover, input[type="date"]:hover {
 
 /* Summary Container */
 #summaryContainer {
-    gap: 4px;
+    gap: 8px;
     overflow: visible;
 }
 
 #summaryContainer .card {
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.15);
-    transition: all 0.3s cubic-bezier(.4,0,.2,1);
-    padding: 4px;
+    transition: all 0.2s cubic-bezier(.4,0,.2,1);
+    padding: 10px 12px;
     border-radius: 6px;
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     min-width: 0;
     width: 100%;
     overflow: visible;
 }
 
 #summaryContainer .card h4 {
-    font-size: 0.8rem;
-    margin-bottom: 2px;
+    font-size: 1rem;
+    margin-bottom: 6px;
     font-weight: 600;
 }
 
 #summaryContainer .card .summary-stat {
     display: flex;
     justify-content: space-between;
-    margin-bottom: 1px;
-    font-size: 0.7rem;
-    white-space: nowrap;
-    flex-wrap: nowrap;
+    margin-bottom: 2px;
+    font-size: 0.875rem;
+    white-space: normal;
+    flex-wrap: wrap;
+    gap: 4px;
     align-items: center;
 }
 
@@ -335,10 +341,15 @@ button.btn {
     opacity: 1 !important;
 }
 
+button.btn.hidden {
+    display: none !important;
+}
+
 /* Mobile Media Queries */
 @media (max-width: 768px) {
     body {
         padding: 5px;
+        animation: none;
     }
     
     .content {
@@ -352,41 +363,36 @@ button.btn {
         margin: 5px 0;
     }
     
-    .chart-container {
-        height: 220px;
-        margin: 5px 0;
-    }
-    
     .card {
-        padding: 6px;
+        padding: 8px;
         margin-bottom: 6px;
     }
     
     h3 {
-        font-size: 0.9rem;
+        font-size: 1rem;
         margin-bottom: 6px;
     }
     
     #summaryContainer {
-        gap: 6px;
-    }    #summaryContainer .card {
-        padding: 5px;
-        min-width: max-content;
-        width: auto;
+        gap: 8px;
+    }
+
+    #summaryContainer .card {
+        padding: 10px 12px;
+        min-width: 0;
+        width: 100%;
         overflow: visible;
     }
     
     #summaryContainer .card .summary-stat {
-        white-space: nowrap;
+        white-space: normal;
+        flex-wrap: wrap;
+        gap: 4px;
         overflow: visible;
-        text-overflow: unset;
-        flex-shrink: 0;
-        min-width: max-content;
     }
     
     #summaryContainer .card .summary-stat span {
-        flex-shrink: 0;
-        white-space: nowrap;
+        white-space: normal;
         display: inline;
     }
 }
@@ -533,6 +539,11 @@ button.btn {
     font-size: 24px;
     cursor: pointer;
     color: #a0a0a0;
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     transition: color 0.3s;
 }
 
@@ -620,7 +631,7 @@ button.btn {
     }
     
     .modal-table {
-        font-size: 12px;
+        font-size: 0.875rem;
     }
     
     .modal-table th,

@@ -3,33 +3,33 @@
 /* Điều chỉnh font size cho trend và avg trên mobile */
 @media (max-width: 768px) {
     .summary-change {
-        font-size: 0.75em !important; /* Giảm từ 0.85em xuống 0.75em trên mobile */
+        font-size: 0.875rem;
     }
-    
+
     .summary-trend {
-        font-size: 0.9em; /* Giảm thêm chút nữa cho trend */
+        font-size: 0.875rem;
     }
-    
+
     .summary-avg {
-        font-size: 0.9em;
+        font-size: 0.875rem;
     }
 }
 
 /* Điều chỉnh cho màn hình rất nhỏ (điện thoại nhỏ) */
 @media (max-width: 480px) {
     .summary-change {
-        font-size: 0.7em !important; /* Giảm mạnh hơn cho điện thoại nhỏ */
+        font-size: 0.875rem;
         gap: 4px;
     }
-    
+
     .summary-trend {
-        font-size: 0.85em;
+        font-size: 0.875rem;
     }
-    
+
     .summary-avg {
-        font-size: 0.85em;
+        font-size: 0.875rem;
     }
-    
+
     /* Có thể xếp thành 2 dòng nếu quá chật */
     .summary-change.wrap-mobile {
         flex-direction: column;
@@ -41,14 +41,14 @@
 /* Điều chỉnh summary cards layout trên mobile */
 @media (max-width: 640px) {
     .summary-month-card {
-        font-size: 0.9em; /* Giảm tổng thể font size của card */
+        font-size: 0.875rem;
     }
-    
+
     .summary-stat-inline {
-        font-size: 0.9em;
+        font-size: 0.875rem;
     }
-    
+
     .summary-stat-row {
-        font-size: 0.85em;
+        font-size: 0.875rem;
     }
 }

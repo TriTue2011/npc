@@ -7,38 +7,41 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
-    margin: 3px 0;
+    gap: 4px 10px;
+    font-size: 0.875rem;
+    margin: 4px 0;
     padding: 2px 0;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
 }
 
 .summary-stat-row span {
-    white-space: nowrap;
-    flex-shrink: 0;
+    white-space: normal;
 }
 
 .summary-change {
-    font-size: 0.7rem;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-weight: 600;
+    font-size: 0.875rem;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-weight: 500;
+    line-height: 1.35;
 }
 
 .summary-change.positive {
     color: #f87171;
-    background: rgba(248, 113, 113, 0.1);
+    background: rgba(248, 113, 113, 0.14);
+    border: 1px solid rgba(248, 113, 113, 0.35);
 }
 
 .summary-change.negative {
-    color: #34d399;
-    background: rgba(52, 211, 153, 0.1);
+    color: #4ade80;
+    background: rgba(74, 222, 128, 0.14);
+    border: 1px solid rgba(74, 222, 128, 0.35);
 }
 
 .summary-change.neutral {
-    color: #94a3b8;
-    background: rgba(148, 163, 184, 0.1);
+    color: #fbbf24;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid rgba(251, 191, 36, 0.3);
 }
 
 /* ✅ 2. YEAR SELECT DROPDOWN - Thêm vào header */
@@ -67,84 +70,90 @@
 @media (max-width: 640px) {
     /* Summary cards optimization */
     #summaryContainer {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 4px;
+        grid-template-columns: 1fr;
+        gap: 8px;
     }
-    
+
     #summaryContainer .card {
-        padding: 4px;
-        font-size: 0.7rem;
+        padding: 10px 12px;
+        font-size: 0.875rem;
     }
-    
+
     #summaryContainer .card h4 {
-        font-size: 0.75rem;
-        margin-bottom: 3px;
+        font-size: 1rem;
+        margin-bottom: 6px;
     }
-    
-    /* Summary stat row - ultra compact */
+
     .summary-stat-row {
-        gap: 2px;
-        font-size: 0.6rem;
-        margin: 2px 0;
+        gap: 4px 10px;
+        font-size: 0.875rem;
+        margin: 4px 0;
         padding: 0;
+        flex-wrap: wrap;
     }
 
     .summary-stat-row span {
-        padding: 0 1px;
         min-width: 0;
-        font-size: 0.55rem;
-    }
-    
-    .summary-change {
-        font-size: 0.5rem;
-        padding: 1px 3px;
-    }
-    
-    .min-value,
-    .max-value {
-        font-size: 0.55rem;
-    }
-    
-    .min-value i,
-    .max-value i {
-        font-size: 0.5rem;
-    }
-    
-    /* Summary stat inline */
-    .summary-stat-inline {
-        font-size: 0.65rem;
-        gap: 2px;
-    }
-    
-    .summary-stat-inline i {
-        font-size: 0.7rem;
-    }
-    
-    .summary-stat-inline strong {
-        font-size: 0.7rem;
-    }
-    
-    /* Header buttons - icon only on mobile */
-    #billingCycleBtn span,
-    #configBtn span {
-        display: none;
+        font-size: 0.875rem;
     }
 
-    #billingCycleBtn i,
-    #configBtn i {
-        margin: 0;
-        font-size: 1rem;
+    .summary-change {
+        font-size: 0.875rem;
+        padding: 6px 8px;
     }
-    
-    /* Chart containers - smaller height on mobile */
+
+    .min-value,
+    .max-value {
+        font-size: 0.875rem;
+    }
+
+    .min-value i,
+    .max-value i {
+        font-size: 0.875rem;
+    }
+
+    /* Summary stat inline */
+    .summary-stat-inline {
+        font-size: 0.875rem;
+        gap: 4px;
+        flex-wrap: wrap;
+    }
+
+    .summary-stat-inline i {
+        font-size: 0.875rem;
+    }
+
+    .summary-stat-inline strong {
+        font-size: 0.875rem;
+    }
+
+    /* Keep button text visible on mobile */
+    #billingCycleBtn span {
+        display: inline;
+    }
+
+    /* Chart containers - comfortable height on mobile */
     .chart-container {
-        height: 200px !important;
+        height: 220px !important;
     }
-    
+
     /* Year select - full width on mobile */
     #yearSelect {
         width: 100%;
-        margin-top: 4px;
+    }
+}
+
+/* Mobile & small tablets touch target baseline */
+@media (max-width: 768px) {
+    .btn,
+    select,
+    input[type="date"] {
+        min-height: 44px;
+        font-size: 0.875rem;
+    }
+
+    #billingCycleBtn span {
+        display: inline;
     }
 }
 
@@ -152,18 +161,18 @@
 @media (min-width: 641px) and (max-width: 768px) {
     #summaryContainer {
         grid-template-columns: repeat(2, 1fr);
-        gap: 6px;
+        gap: 8px;
     }
-    
+
     #summaryContainer .card {
-        padding: 6px;
-        font-size: 0.75rem;
+        padding: 10px 12px;
+        font-size: 0.875rem;
     }
-    
+
     .chart-container {
         height: 240px !important;
     }
-    
+
     /* Show button text on tablet */
     #billingCycleBtn span,
     #configBtn span {
@@ -177,12 +186,12 @@
         grid-template-columns: repeat(2, 1fr);
         gap: 8px;
     }
-    
+
     #summaryContainer .card {
-        padding: 8px;
-        font-size: 0.8rem;
+        padding: 10px 12px;
+        font-size: 0.875rem;
     }
-    
+
     .chart-container {
         height: 260px !important;
     }
@@ -229,8 +238,8 @@
     }
     
     #summaryContainer .card {
-        padding: 4px;
-        font-size: 0.7rem;
+        padding: 8px 10px;
+        font-size: 0.875rem;
     }
     
     .card {
@@ -291,12 +300,14 @@
         border: 2px solid currentColor;
     }
     
-    .summary-change.positive {
+    .summary-change.positive,
+    #summaryContainer .summary-month-card .summary-change.positive {
         background: #dc2626;
         color: white;
     }
     
-    .summary-change.negative {
+    .summary-change.negative,
+    #summaryContainer .summary-month-card .summary-change.negative {
         background: #16a34a;
         color: white;
     }
@@ -356,21 +367,21 @@
     body {
         padding: 4px;
     }
-    
+
     h1 {
+        font-size: 1.125rem;
+    }
+
+    h3 {
         font-size: 1rem;
     }
-    
-    h3 {
-        font-size: 0.85rem;
-    }
-    
+
     .summary-stat-inline {
-        font-size: 0.6rem;
+        font-size: 0.875rem;
     }
-    
+
     .summary-stat-inline i {
-        font-size: 0.65rem;
+        font-size: 0.875rem;
     }
 }
 

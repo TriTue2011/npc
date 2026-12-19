@@ -1,10 +1,59 @@
 // Data Management Module
+const VNFormat = {
+    number(value, minDecimals = 0, maxDecimals = minDecimals) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return '0';
+        const normalized = Math.abs(num) < 1e-12 ? 0 : num;
+        const formatted = new Intl.NumberFormat('vi-VN', {
+            minimumFractionDigits: minDecimals,
+            maximumFractionDigits: maxDecimals
+        }).format(normalized);
+        if (formatted.startsWith('-')) {
+            const zero = new Intl.NumberFormat('vi-VN', {
+                minimumFractionDigits: minDecimals,
+                maximumFractionDigits: maxDecimals
+            }).format(0);
+            if (formatted === `-${zero}`) return zero;
+        }
+        return formatted;
+    },
+    kwh(value, decimals = 1) {
+        return this.number(value, decimals, decimals);
+    },
+    vnd(value) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return '0';
+        const rounded = Math.round(num);
+        return new Intl.NumberFormat('vi-VN', {
+            maximumFractionDigits: 0
+        }).format(Object.is(rounded, -0) ? 0 : rounded);
+    },
+    signed(value, decimals = 1) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) {
+            return this.number(0, decimals, decimals);
+        }
+        const formatted = this.number(num, decimals, decimals);
+        const zero = this.number(0, decimals, decimals);
+        if (formatted === zero || formatted === `-${zero}`) {
+            return zero;
+        }
+        return num > 0 ? `+${formatted}` : formatted;
+    }
+};
+if (typeof window !== 'undefined') {
+    window.VNFormat = VNFormat;
+}
+
 class DataManager {
     constructor() {
         this.monthlyData = null;
         this.dailyData = null;
+        this.currentPeriodData = null;
         this.currentAccount = null;
         this.currentYear = new Date().getFullYear();
+        this.serverBillingCycles = {};
+        this.userBillingOverrides = {};
         // Cấu hình chu kỳ thanh toán theo tài khoản
         this.billingCycles = {
             // Default: đầu tháng đến cuối tháng
@@ -15,7 +64,7 @@ class DataManager {
             'PE0700345678': { startDay: 10, type: 'cycle' }, // Từ ngày 10 hàng tháng
         };
 
-        // Load saved billing cycles từ localStorage
+        // Load saved billing cycle overrides từ localStorage
         this.loadBillingCycles();
     }
 
@@ -31,6 +80,18 @@ class DataManager {
 
             const options = await response.json();
             const accounts = JSON.parse(options.accounts_json);
+            if (Array.isArray(accounts)) {
+                accounts.forEach(acc => {
+                    if (!acc || !acc.userevn) return;
+                    const ndk = parseInt(acc.ngaydauky, 10);
+                    if (!Number.isNaN(ndk) && ndk >= 1 && ndk <= 31) {
+                        this.serverBillingCycles[acc.userevn] = {
+                            startDay: ndk,
+                            type: ndk === 1 ? 'calendar' : 'cycle'
+                        };
+                    }
+                });
+            }
             return accounts;
         } catch (error) {
             console.error('Lỗi tải danh sách tài khoản:', error);
@@ -42,22 +103,65 @@ class DataManager {
     async loadDataForAccount(account) {
         try {
             const baseUrl = this.getBaseUrl();
+            const override = this.userBillingOverrides[account];
+            const qs = override && override.startDay
+                ? `?ngaydauky=${encodeURIComponent(override.startDay)}`
+                : '';
+            const encodedAccount = encodeURIComponent(account);
 
-            // Load monthly data
-            const monthlyResponse = await fetch(`${baseUrl}/api/npc/monthly/${account}`);
+            // Load monthly, daily, and current-period data in parallel
+            const [monthlyResponse, dailyResponse, currentPeriodResponse] = await Promise.all([
+                fetch(`${baseUrl}/api/npc/monthly/${encodedAccount}${qs}`),
+                fetch(`${baseUrl}/api/npc/daily/${encodedAccount}${qs}`),
+                fetch(`${baseUrl}/api/npc/current-period/${encodedAccount}${qs}`)
+                    .then(res => {
+                        if (res && res.ok) return res;
+                        console.warn(`⚠️ Không thể tải current-period cho ${account} (HTTP ${res?.status}), dùng fallback từ monthly.`);
+                        return null;
+                    })
+                    .catch(cpError => {
+                        console.warn(`⚠️ Lỗi tải current-period cho ${account}, dùng fallback từ monthly:`, cpError);
+                        return null;
+                    })
+            ]);
+
             if (!monthlyResponse.ok) {
-                throw new Error(`Không thể tải dữ liệu hóa đơn cho ${account}`);
+                throw new Error(`Không thể tải dữ liệu hóa đơn cho ${account} (HTTP ${monthlyResponse.status})`);
             }
-            this.monthlyData = await monthlyResponse.json();
+            if (!dailyResponse.ok) {
+                throw new Error(`Không thể tải dữ liệu tiêu thụ cho ${account} (HTTP ${dailyResponse.status})`);
+            }
+
+            const [monthlyJson, dailyJson, currentPeriodJson] = await Promise.all([
+                monthlyResponse.json(),
+                dailyResponse.json(),
+                currentPeriodResponse
+                    ? currentPeriodResponse.json().catch(cpError => {
+                        console.warn(`⚠️ Lỗi đọc JSON current-period cho ${account}, dùng fallback từ monthly:`, cpError);
+                        return null;
+                    })
+                    : Promise.resolve(null)
+            ]);
+
+            this.monthlyData = monthlyJson;
             console.log('📊 Monthly data loaded:', this.monthlyData);
 
-            // Load daily data
-            const dailyResponse = await fetch(`${baseUrl}/api/npc/daily/${account}`);
-            if (!dailyResponse.ok) {
-                throw new Error(`Không thể tải dữ liệu tiêu thụ cho ${account}`);
-            }
-            this.dailyData = await dailyResponse.json();
+            this.dailyData = dailyJson;
             console.log('📅 Daily data loaded:', this.dailyData?.length, 'records');
+
+            // Fallback to monthlyData.current_period if current-period endpoint fails
+            this.currentPeriodData = currentPeriodJson || this.monthlyData?.current_period || null;
+
+            const serverStartDay = parseInt(
+                this.monthlyData?.tariff_info?.ngaydauky ?? this.currentPeriodData?.ngaydauky,
+                10
+            );
+            if (!Number.isNaN(serverStartDay) && serverStartDay >= 1 && serverStartDay <= 31) {
+                this.serverBillingCycles[account] = {
+                    startDay: serverStartDay,
+                    type: serverStartDay === 1 ? 'calendar' : 'cycle'
+                };
+            }
 
             this.currentAccount = account;
             this.processData();
@@ -65,7 +169,8 @@ class DataManager {
 
             return {
                 monthlyData: this.monthlyData,
-                dailyData: this.dailyData
+                dailyData: this.dailyData,
+                currentPeriodData: this.currentPeriodData
             };
         } catch (error) {
             console.error('Lỗi tải dữ liệu:', error);
@@ -91,10 +196,11 @@ class DataManager {
             });
 
             // Sắp xếp dữ liệu theo thứ tự thời gian
-            this.dailyData.sort((a, b) =>
-                new Date(a.Ngày.split('-').reverse().join('-')) -
-                new Date(b.Ngày.split('-').reverse().join('-'))
-            );
+            this.dailyData.sort((a, b) => {
+                const da = this.parseVNDate(a.Ngày);
+                const db = this.parseVNDate(b.Ngày);
+                return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+            });
         } else {
             this.dailyData = [];
         }
@@ -136,7 +242,11 @@ class DataManager {
         }
     }    // Lấy cấu hình chu kỳ thanh toán cho tài khoản hiện tại
     getBillingCycle() {
-        const cycle = this.billingCycles[this.currentAccount] || this.billingCycles.default;
+        const cycle =
+            this.userBillingOverrides[this.currentAccount] ||
+            this.serverBillingCycles[this.currentAccount] ||
+            this.billingCycles[this.currentAccount] ||
+            this.billingCycles.default;
         console.log('🔍 getBillingCycle:', { currentAccount: this.currentAccount, cycle });
         return cycle;
     }
@@ -174,7 +284,7 @@ class DataManager {
 
         const end = new Date(today);
 
-        // Tính ngày kết thúc kỳ
+        // Tính ngày kết thúc kỳ (kẹp ngày theo số ngày cuối tháng, tránh JS tự trượt sang tháng sau)
         let next_month = start.getMonth() + 1;
         let next_year = start.getFullYear();
 
@@ -183,14 +293,8 @@ class DataManager {
             next_year += 1;
         }
 
-        let next_start;
-        try {
-            next_start = new Date(next_year, next_month, ngaydauky);
-        } catch (error) {
-            // Nếu ngày không hợp lệ (ví dụ: 31/2), lấy ngày cuối tháng
-            const lastDayNextMonth = new Date(next_year, next_month + 1, 0).getDate();
-            next_start = new Date(next_year, next_month, Math.min(ngaydauky, lastDayNextMonth));
-        }
+        const lastDayNextMonth = new Date(next_year, next_month + 1, 0).getDate();
+        const next_start = new Date(next_year, next_month, Math.min(ngaydauky, lastDayNextMonth));
 
         const end_ky = new Date(next_start.getTime() - 24 * 60 * 60 * 1000); // Trừ 1 ngày
         const prev_end_ky = new Date(start.getTime() - 24 * 60 * 60 * 1000); // Trừ 1 ngày
@@ -205,24 +309,26 @@ class DataManager {
     getDataByBillingPeriod(monthYear, startDay) {
         const [month, year] = monthYear.split('-').map(Number);
 
-        // FIXED: Tính ngày bắt đầu thực tế của kỳ thanh toán        // monthYear là tháng hiển thị (tháng kết thúc kỳ)        // monthYear là tháng hiển thị (tháng kết thúc kỳ)
-        // Cần tìm ngày bắt đầu kỳ để tính đúng
-        const endDate = new Date(year, month - 1, startDay - 1); // Ngày kết thúc kỳ (tháng hiện tại)
-        const startDate = new Date(year, month - 2, startDay); // Ngày bắt đầu kỳ (tháng trước)
+        // monthYear là tháng kết thúc kỳ (tháng hóa đơn); kẹp ngày theo tháng để tránh trượt ngày 29–31
+        const prevYear = month === 1 ? year - 1 : year;
+        const prevMonthIdx = month === 1 ? 11 : month - 2;
+        const prevMonthLastDay = new Date(prevYear, prevMonthIdx + 1, 0).getDate();
+        const startDate = new Date(prevYear, prevMonthIdx, Math.min(startDay, prevMonthLastDay));
 
-        // Xử lý trường hợp tháng 1 (phải lùi về tháng 12 năm trước)
-        if (month === 1) {
-            startDate.setFullYear(year - 1);
-            startDate.setMonth(11); // Tháng 12 (0-based)
-        } const periods = {
+        const endMonthLastDay = new Date(year, month, 0).getDate();
+        const nextStart = new Date(year, month - 1, Math.min(startDay, endMonthLastDay));
+        const endDate = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
+
+        const periods = {
             start: startDate,
             end_ky: endDate
         };
         const filteredData = this.dailyData.filter(day => {
             if (!day.Ngày) return false;
 
-            // Chuyển đổi format ngày từ dd-mm-yyyy sang Date object
-            const dayDate = new Date(day.Ngày.split('-').reverse().join('-'));
+            // Chuyển đổi format ngày từ dd-mm-yyyy sang Date object (local midnight)
+            const dayDate = this.parseVNDate(day.Ngày);
+            if (!dayDate) return false;
 
             // Normalize dates to avoid time comparison issues
             const dayDateNormalized = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate());
@@ -239,9 +345,18 @@ class DataManager {
 
     // Lấy dữ liệu trong khoảng thời gian
     getDataByDateRange(startDate, endDate) {
+        const startNorm = startDate instanceof Date
+            ? new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate())
+            : this.parseVNDate(startDate);
+        const endNorm = endDate instanceof Date
+            ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate())
+            : this.parseVNDate(endDate);
+        if (!startNorm || !endNorm) return [];
+
         return this.dailyData.filter(day => {
-            const dayDate = new Date(day.Ngày.split('-').reverse().join('-'));
-            return dayDate >= startDate && dayDate <= endDate && day["Điện tiêu thụ (kWh)"] > 0;
+            const dayDate = this.parseVNDate(day.Ngày);
+            if (!dayDate) return false;
+            return dayDate >= startNorm && dayDate <= endNorm && day["Điện tiêu thụ (kWh)"] > 0;
         });
     }
 
@@ -307,13 +422,14 @@ class DataManager {
         const targetYear = this.normalizeYearValue(filterYear);
         const monthlyData = this.monthlyData || { SanLuong: [], TienDien: [] };
         const monthlyMap = new Map();
+        const dailyCostMap = new Map();
 
         // Aggregate from daily data first (covers all years)
         if (this.dailyData && Array.isArray(this.dailyData)) {
             this.dailyData.forEach(day => {
                 if (!day.Ngày) return;
-                const dayDate = new Date(day.Ngày.split('-').reverse().join('-'));
-                if (Number.isNaN(dayDate.getTime())) return;
+                const dayDate = this.parseVNDate(day.Ngày);
+                if (!dayDate) return;
 
                 const year = dayDate.getFullYear();
                 if (targetYear !== null && year !== targetYear) return;
@@ -332,6 +448,9 @@ class DataManager {
 
                 entry.consumption += value;
                 monthlyMap.set(key, entry);
+
+                const dayCost = Number(day["Tiền điện (VND)"]) || 0;
+                dailyCostMap.set(key, (dailyCostMap.get(key) || 0) + dayCost);
             });
         }
 
@@ -383,12 +502,22 @@ class DataManager {
 
         const SanLuong = [];
         const TienDien = [];
+        const currentPeriod = this.calculateCurrentPeriod();
 
         sortedEntries.forEach(entry => {
             const key = `${entry.Năm}-${entry.Tháng}`;
-            const monthlyCost = costMap.has(key)
-                ? costMap.get(key)
-                : (entry.consumption > 0 ? this.tinhTienDien(entry.consumption).total : 0);
+            let monthlyCost = 0;
+            if (costMap.has(key) && costMap.get(key) > 0) {
+                monthlyCost = costMap.get(key);
+            } else if (
+                currentPeriod &&
+                currentPeriod.year === entry.Năm &&
+                currentPeriod.month === entry.Tháng
+            ) {
+                monthlyCost = currentPeriod.cost;
+            } else {
+                monthlyCost = dailyCostMap.get(key) || 0;
+            }
 
             SanLuong.push({
                 Tháng: entry.Tháng,
@@ -491,22 +620,41 @@ class DataManager {
         };
     }    // Thiết lập chu kỳ thanh toán cho tài khoản
     setBillingCycle(account, startDay, type = 'cycle') {
-        console.log('🔧 setBillingCycle called:', { account, startDay, type });
-        this.billingCycles[account] = { startDay, type };
-        console.log('🔧 Billing cycles after set:', this.billingCycles);
+        const parsedDay = parseInt(startDay, 10);
+        const normalizedDay = (!Number.isNaN(parsedDay) && parsedDay >= 1 && parsedDay <= 31) ? parsedDay : 1;
+        const cycle = { startDay: normalizedDay, type };
+        console.log('🔧 setBillingCycle called:', { account, startDay: normalizedDay, type });
+        this.userBillingOverrides[account] = cycle;
+        this.billingCycles[account] = cycle;
+        console.log('🔧 Billing overrides after set:', this.userBillingOverrides);
         // Lưu vào localStorage
         this.saveBillingCycles();
     }
 
-    // Load billing cycles từ localStorage
+    // Load billing cycles từ localStorage (tách riêng override của user để không ghi đè ngaydauky từ HA server)
     loadBillingCycles() {
         try {
             const saved = localStorage.getItem('evn_billing_cycles');
             if (saved) {
                 const savedCycles = JSON.parse(saved);
-                // Merge với default cycles, ưu tiên saved
-                this.billingCycles = { ...this.billingCycles, ...savedCycles };
-                console.log('Loaded billing cycles from localStorage:', this.billingCycles);
+                if (savedCycles && typeof savedCycles === 'object') {
+                    const ignoredKeys = new Set(['default', 'PE0500123456', 'PE0600789012', 'PE0700345678']);
+                    const overrides = {};
+                    Object.keys(savedCycles).forEach(key => {
+                        if (ignoredKeys.has(key)) return;
+                        const entry = savedCycles[key];
+                        const startDay = parseInt(entry?.startDay, 10);
+                        if (!Number.isNaN(startDay) && startDay >= 1 && startDay <= 31) {
+                            overrides[key] = {
+                                startDay,
+                                type: entry.type || (startDay === 1 ? 'calendar' : 'cycle')
+                            };
+                        }
+                    });
+                    this.userBillingOverrides = overrides;
+                    this.billingCycles = { ...this.billingCycles, ...overrides };
+                    console.log('Loaded billing cycle overrides from localStorage:', this.userBillingOverrides);
+                }
             }
         } catch (error) {
             console.error('Lỗi load billing cycles từ localStorage:', error);
@@ -516,8 +664,8 @@ class DataManager {
     // Save billing cycles vào localStorage
     saveBillingCycles() {
         try {
-            localStorage.setItem('evn_billing_cycles', JSON.stringify(this.billingCycles));
-            console.log('Saved billing cycles to localStorage:', this.billingCycles);
+            localStorage.setItem('evn_billing_cycles', JSON.stringify(this.userBillingOverrides));
+            console.log('Saved billing cycle overrides to localStorage:', this.userBillingOverrides);
         } catch (error) {
             console.error('Lỗi save billing cycles to localStorage:', error);
         }
@@ -526,18 +674,21 @@ class DataManager {
         const cycle = this.getBillingCycle();
         if (cycle.type === 'calendar') {
             return {
-                type: 'Theo tháng dương lịch',
-                description: 'Từ đầu tháng đến cuối tháng'
+                mode: 'calendar',
+                type: 'Tháng dương lịch',
+                description: 'Đầu tháng – cuối tháng'
             };
         } else if (cycle.type === 'cycle' && cycle.startDay === 1) {
             return {
-                type: 'Theo chu kỳ thanh toán',
-                description: 'Từ ngày 1 hàng tháng (tương đương tháng dương lịch)',
+                mode: 'cycle',
+                type: 'Chu kỳ',
+                description: 'Từ ngày 1 hàng tháng',
                 startDay: cycle.startDay
             };
         } else {
             return {
-                type: 'Theo chu kỳ thanh toán',
+                mode: 'cycle',
+                type: 'Chu kỳ',
                 description: `Từ ngày ${cycle.startDay} hàng tháng`,
                 startDay: cycle.startDay
             };
@@ -599,19 +750,21 @@ class DataManager {
         if (billingCycle.type === 'calendar') {
             // Chu kỳ theo tháng dương lịch (cũ)
             const uniqueMonths = [...new Set(filteredDailyData.map(day => day.Ngày?.slice(3, 10)).filter(Boolean))];
-            const result = uniqueMonths.sort((a, b) =>
-                new Date(b.split('-').reverse().join('-')) -
-                new Date(a.split('-').reverse().join('-'))
-            );
+            const result = uniqueMonths.sort((a, b) => {
+                const da = this.parseVNDate('01-' + a);
+                const db = this.parseVNDate('01-' + b);
+                return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+            });
             console.log('📅 Calendar type result:', result);
             return result;
         } else if (billingCycle.type === 'cycle' && billingCycle.startDay === 1) {
             // Chu kỳ được cấu hình thủ công từ ngày 1 - xử lý như tháng dương lịch nhưng với "Kỳ này"
-            const uniqueMonths = [...new Set(filteredDailyData.map(day => day.Ngày.slice(3, 10)))];
-            const sortedMonths = uniqueMonths.sort((a, b) =>
-                new Date(b.split('-').reverse().join('-')) -
-                new Date(a.split('-').reverse().join('-'))
-            );
+            const uniqueMonths = [...new Set(filteredDailyData.map(day => day.Ngày?.slice(3, 10)).filter(Boolean))];
+            const sortedMonths = uniqueMonths.sort((a, b) => {
+                const da = this.parseVNDate('01-' + a);
+                const db = this.parseVNDate('01-' + b);
+                return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+            });
 
             // Thay tháng hiện tại thành "Kỳ này" nếu có và không lọc theo năm
             if (!filterYear) {
@@ -648,14 +801,7 @@ class DataManager {
         
         // Lấy ngày đầu tiên và cuối cùng từ dữ liệu
         const dates = dataToUse
-            .map(day => {
-                if (!day.Ngày) return null;
-                try {
-                    return new Date(day.Ngày.split('-').reverse().join('-'));
-                } catch (e) {
-                    return null;
-                }
-            })
+            .map(day => this.parseVNDate(day.Ngày))
             .filter(Boolean)
             .sort((a, b) => a - b);
 
@@ -687,8 +833,8 @@ class DataManager {
 
             if (shouldIncludePeriod) {                // Kiểm tra xem chu kỳ này có dữ liệu không
                 const hasDataInPeriod = dataToUse.some(day => {
-                    const dayDate = new Date(day.Ngày.split('-').reverse().join('-'));
-                    return dayDate >= periods_info.start && dayDate <= periods_info.end_ky;
+                    const dayDate = this.parseVNDate(day.Ngày);
+                    return dayDate && dayDate >= periods_info.start && dayDate <= periods_info.end_ky;
                 });
 
                 // Thêm kỳ nếu có dữ liệu HOẶC là kỳ hiện tại
@@ -719,8 +865,8 @@ class DataManager {
                 }
             }
 
-            // Lùi về tháng trước
-            currentDate.setMonth(currentDate.getMonth() - 1);
+            // Lùi về tháng trước (đặt ngày 1 để tránh trượt 31/03 -> 03/03 bỏ sót tháng 2)
+            currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
         }
 
         // Đã sắp xếp từ mới nhất đến cũ nhất rồi
@@ -728,22 +874,30 @@ class DataManager {
     }
 
     // Tính trend cho summary cards theo chu kỳ thanh toán
-    calculateTrendData(recentMonths) {
+    calculateTrendData(recentMonths, allAvailableMonths = null) {
         const billingCycle = this.getBillingCycle();
+        const currentPeriod = this.calculateCurrentPeriod();
+        const cpMonthYear = currentPeriod && currentPeriod.month && currentPeriod.year
+            ? `${String(currentPeriod.month).padStart(2, '0')}-${currentPeriod.year}`
+            : null;
+        const sourceMonths = Array.isArray(allAvailableMonths) && allAvailableMonths.length > 0
+            ? allAvailableMonths
+            : recentMonths;
 
         return recentMonths.map((monthYear, index) => {
             const monthNum = monthYear.split('-')[0];
+            const isCurrentPeriod = cpMonthYear !== null && monthYear === cpMonthYear;
             // Lấy dữ liệu theo chu kỳ thanh toán thay vì tháng dương lịch
             let monthDataArr;
             if (billingCycle.type === 'calendar') {
                 // Theo tháng dương lịch
                 monthDataArr = this.dailyData.filter(d =>
-                    d.Ngày.slice(3, 10) === monthYear && d["Điện tiêu thụ (kWh)"] > 0
+                    d.Ngày && d.Ngày.slice(3, 10) === monthYear && d["Điện tiêu thụ (kWh)"] > 0
                 );
             } else if (billingCycle.type === 'cycle' && billingCycle.startDay === 1) {
                 // Chu kỳ được cấu hình thủ công từ ngày 1 - xử lý như tháng dương lịch
                 monthDataArr = this.dailyData.filter(d =>
-                    d.Ngày.slice(3, 10) === monthYear && d["Điện tiêu thụ (kWh)"] > 0
+                    d.Ngày && d.Ngày.slice(3, 10) === monthYear && d["Điện tiêu thụ (kWh)"] > 0
                 );
             } else {
                 // Theo chu kỳ thanh toán
@@ -753,6 +907,7 @@ class DataManager {
             let trend = 'flat', trendValue = 0, trendPercent = 0, badge = '';
             let sparkline = '';
             let totalConsumption = 0, monthlyCost = 0;
+            let hasPrevComparison = false;
 
             if (monthDataArr.length > 0) {
                 const values = monthDataArr.map(d => d["Điện tiêu thụ (kWh)"]);
@@ -763,6 +918,62 @@ class DataManager {
                 minDay = monthDataArr.find(d => d["Điện tiêu thụ (kWh)"] === min)?.Ngày || '';
                 maxDay = monthDataArr.find(d => d["Điện tiêu thụ (kWh)"] === max)?.Ngày || '';
 
+                // Tính trend so với chu kỳ trước
+                const sourceIndex = sourceMonths.indexOf(monthYear);
+                let prevMonth = null;
+                if (sourceIndex >= 0 && sourceIndex < sourceMonths.length - 1) {
+                    prevMonth = sourceMonths[sourceIndex + 1];
+                } else if (sourceIndex === -1 && index < recentMonths.length - 1) {
+                    prevMonth = recentMonths[index + 1];
+                }
+
+                if (prevMonth) {
+                    let prevArr;
+
+                    if (billingCycle.type === 'calendar') {
+                        prevArr = this.dailyData.filter(d =>
+                            d.Ngày && d.Ngày.slice(3, 10) === prevMonth && d["Điện tiêu thụ (kWh)"] > 0
+                        );
+                    } else if (billingCycle.type === 'cycle' && billingCycle.startDay === 1) {
+                        // Chu kỳ được cấu hình thủ công từ ngày 1 - xử lý như tháng dương lịch
+                        prevArr = this.dailyData.filter(d =>
+                            d.Ngày && d.Ngày.slice(3, 10) === prevMonth && d["Điện tiêu thụ (kWh)"] > 0
+                        );
+                    } else {
+                        prevArr = this.getDataByBillingPeriod(prevMonth, billingCycle.startDay)
+                            .filter(d => d["Điện tiêu thụ (kWh)"] > 0);
+                    }
+
+                    const prevAvg = prevArr.length > 0 ?
+                        prevArr.map(d => d["Điện tiêu thụ (kWh)"]).reduce((a, b) => a + b, 0) / prevArr.length : 0;
+
+                    if (prevArr.length > 0 && prevAvg > 0) {
+                        hasPrevComparison = true;
+                        trendValue = avg - prevAvg;
+                        trendPercent = (trendValue / prevAvg) * 100;
+
+                        if (trendValue > 0.01) trend = 'up';
+                        else if (trendValue < -0.01) trend = 'down';
+
+                        // Badge nếu tăng/giảm mạnh
+                        if (trendPercent > 20) badge = '<span class="trend-badge">Tăng mạnh</span>';
+                        else if (trendPercent < -20) badge = '<span class="trend-badge">Giảm mạnh</span>';
+                    }
+                }
+
+                // Tạo sparkline SVG
+                const points = values.length > 1
+                    ? values.map((v, i) =>
+                        `${i * (60 / (values.length - 1))},${18 - (v - min) / (max - min + 0.01) * 16}`
+                    ).join(' ')
+                    : '0,10 60,10';
+                sparkline = `<svg class='sparkline'><polyline fill='none' stroke='#e961ab' stroke-width='2' points='${points}'/></svg>`;
+            }
+
+            if (isCurrentPeriod) {
+                totalConsumption = currentPeriod.consumption;
+                monthlyCost = currentPeriod.cost;
+            } else {
                 // Tìm dữ liệu tiền điện từ monthlyData (theo cả Tháng và Năm)
                 const [monthStr, yearStr] = monthYear.split('-');
                 const targetYear = this.normalizeYearValue(yearStr);
@@ -773,55 +984,14 @@ class DataManager {
                     return itemMonth === targetMonth && itemYear === targetYear;
                 });
 
-                if (monthlyDataItem && monthlyDataItem["Tiền Điện"]) {
-                    monthlyCost = parseInt(monthlyDataItem["Tiền Điện"] || 0);
+                if (monthlyDataItem && Number(monthlyDataItem["Tiền Điện"]) > 0) {
+                    monthlyCost = Math.round(Number(monthlyDataItem["Tiền Điện"]));
                 } else {
-                    // Nếu không có dữ liệu từ monthlyData, tính từ sản lượng
-                    if (totalConsumption > 0) {
-                        const costCalculation = this.tinhTienDien(totalConsumption);
-                        monthlyCost = costCalculation.total;
-                    } else {
-                        monthlyCost = 0;
-                    }
-                }                // Tính trend so với chu kỳ trước
-                if (index < recentMonths.length - 1) {
-                    const prevMonth = recentMonths[index + 1];
-                    let prevArr;
-
-                    if (billingCycle.type === 'calendar') {
-                        prevArr = this.dailyData.filter(d =>
-                            d.Ngày.slice(3, 10) === prevMonth && d["Điện tiêu thụ (kWh)"] > 0
-                        );
-                    } else if (billingCycle.type === 'cycle' && billingCycle.startDay === 1) {
-                        // Chu kỳ được cấu hình thủ công từ ngày 1 - xử lý như tháng dương lịch
-                        prevArr = this.dailyData.filter(d =>
-                            d.Ngày.slice(3, 10) === prevMonth && d["Điện tiêu thụ (kWh)"] > 0
-                        );
-                    } else {
-                        prevArr = this.getDataByBillingPeriod(prevMonth, billingCycle.startDay)
-                            .filter(d => d["Điện tiêu thụ (kWh)"] > 0);
-                    }
-
-                    const prevAvg = prevArr.length > 0 ?
-                        prevArr.map(d => d["Điện tiêu thụ (kWh)"]).reduce((a, b) => a + b, 0) / prevArr.length : 0;
-
-                    trendValue = avg - prevAvg;
-                    trendPercent = prevAvg > 0 ? (trendValue / prevAvg) * 100 : 0;
-
-                    if (trendValue > 0.01) trend = 'up';
-                    else if (trendValue < -0.01) trend = 'down';
-
-                    // Badge nếu tăng/giảm mạnh
-                    if (trendPercent > 20) badge = '<span class="trend-badge">Tăng mạnh</span>';
-                    else if (trendPercent < -20) badge = '<span class="trend-badge">Giảm mạnh</span>';
+                    monthlyCost = this.getServerCostForDays(monthDataArr);
                 }
+            }
 
-                // Tạo sparkline SVG
-                const points = values.map((v, i) =>
-                    `${i * (60 / (values.length - 1))},${18 - (v - min) / (max - min + 0.01) * 16}`
-                ).join(' ');
-                sparkline = `<svg class='sparkline'><polyline fill='none' stroke='#e961ab' stroke-width='2' points='${points}'/></svg>`;
-            } return {
+            return {
                 monthNum,
                 monthYear,
                 min,
@@ -832,119 +1002,82 @@ class DataManager {
                 trend,
                 trendValue,
                 trendPercent,
+                hasPrevComparison,
                 badge,
                 sparkline,
                 dataCount: monthDataArr.length,
-                isCurrentPeriod: index === 0, // Tháng đầu tiên trong danh sách là kỳ hiện tại
+                isCurrentPeriod,
                 totalConsumption, // Tổng sản lượng tháng
                 monthlyCost // Tiền điện tháng
             };
         });
     }
 
-    // Tính tiền điện theo bậc thang (từ NPC utils.py)
-    tinhTienDien(kwh) {
-        if (!kwh || kwh <= 0) {
-            return { total: 0, details: {} };
+    // Parse chuỗi ngày dd-mm-yyyy (hoặc YYYY-MM-DD) về local midnight để tránh lệch múi giờ UTC
+    parseVNDate(str) {
+        if (!str) return null;
+        if (str instanceof Date) {
+            return Number.isNaN(str.getTime())
+                ? null
+                : new Date(str.getFullYear(), str.getMonth(), str.getDate());
         }
+        if (typeof str !== 'string') return null;
 
-        const tiers = [
-            { limit: 50, price: 1984 },
-            { limit: 50, price: 2050 },
-            { limit: 100, price: 2380 },
-            { limit: 100, price: 2998 },
-            { limit: 100, price: 3350 },
-            { limit: Infinity, price: 3460 }
-        ];
-
-        let totalCost = 0;
-        let remainingKwh = kwh;
-        let tierDetails = [];
-
-        for (let i = 0; i < tiers.length; i++) {
-            const tier = tiers[i];
-            const kwhInTier = Math.min(remainingKwh, tier.limit);
-            const cost = kwhInTier * tier.price;
-
-            totalCost += cost;
-            tierDetails.push({
-                tier: i + 1,
-                price: tier.price,
-                kwh: kwhInTier,
-                cost: cost
-            });
-
-            remainingKwh -= kwhInTier;
-            if (remainingKwh <= 0) break;
-        }
-
-        const tax = totalCost * 0.08;
-        const totalWithTax = totalCost + tax;
-
-        return {
-            total: Math.round(totalWithTax),
-            details: {
-                subtotal: Math.round(totalCost),
-                tax: Math.round(tax),
-                tiers: tierDetails
-            }
-        };
-    }    // Tính toán dữ liệu kỳ hiện tại
-    calculateCurrentPeriod() {
-        const billingCycle = this.getBillingCycle();
-        const today = new Date();
-
-        // Tính chu kỳ hiện tại
-        const currentPeriod = this.tinhngaydauky(billingCycle.startDay, today);
-
-        // Lấy dữ liệu trong kỳ hiện tại
-        const currentPeriodData = this.dailyData.filter(day => {
-            if (!day.Ngày) return false;
-            const dayDate = new Date(day.Ngày.split('-').reverse().join('-'));
-            return dayDate >= currentPeriod.start && dayDate <= currentPeriod.end_ky &&
-                day["Điện tiêu thụ (kWh)"] > 0;
-        });
-
-        if (currentPeriodData.length === 0) {
+        const trimmed = str.trim();
+        let year, month, day;
+        if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(trimmed)) {
+            [day, month, year] = trimmed.split('-').map(Number);
+        } else if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(trimmed)) {
+            [year, month, day] = trimmed.split('-').map(Number);
+        } else {
             return null;
         }
 
-        // Tính tổng tiêu thụ
-        const totalConsumption = currentPeriodData.reduce((sum, day) =>
-            sum + day["Điện tiêu thụ (kWh)"], 0
-        );
+        if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
+        const date = new Date(year, month - 1, day);
+        if (
+            Number.isNaN(date.getTime()) ||
+            date.getFullYear() !== year ||
+            date.getMonth() !== month - 1 ||
+            date.getDate() !== day
+        ) {
+            return null;
+        }
+        return date;
+    }
 
-        // Tính tiền điện
-        const billCalculation = this.tinhTienDien(totalConsumption);
+    // Cộng tiền điện trực tiếp từ dữ liệu server trả về (không tự nhân giá)
+    getServerCostForDays(daysArr) {
+        if (!Array.isArray(daysArr) || daysArr.length === 0) return 0;
+        return daysArr.reduce((sum, d) => sum + (Number(d?.["Tiền điện (VND)"]) || 0), 0);
+    }
 
-        // Xác định tháng hiển thị
-        let displayMonth, displayYear;
-        if (billingCycle.type === 'calendar') {
-            // Chu kỳ theo tháng dương lịch - dùng tháng hiện tại
-            displayMonth = today.getMonth() + 1;
-            displayYear = today.getFullYear();
-        } else if (billingCycle.startDay === 1 && billingCycle.type === 'cycle') {
-            // Chu kỳ được cấu hình thủ công từ ngày 1 - dùng tháng hiện tại
-            displayMonth = today.getMonth() + 1;
-            displayYear = today.getFullYear();
-        } else {
-            // Chu kỳ tùy chỉnh khác - dùng tháng kết thúc kỳ
-            displayMonth = currentPeriod.end_ky.getMonth() + 1;
-            displayYear = currentPeriod.end_ky.getFullYear();
+    // Lấy dữ liệu kỳ hiện tại trực tiếp từ server
+    calculateCurrentPeriod() {
+        const cp = this.currentPeriodData || this.monthlyData?.current_period || null;
+        if (!cp || !cp.has_data || !(Number(cp.tieu_thu_kwh) > 0)) {
+            return null;
         }
 
         return {
-            month: displayMonth,
-            year: displayYear,
-            consumption: Math.round(totalConsumption * 100) / 100, // Làm tròn 2 chữ số
-            cost: billCalculation.total,
-            days: currentPeriodData.length,
+            month: cp.thang,
+            year: cp.nam,
+            consumption: Number(cp.tieu_thu_kwh) || 0,
+            cost: Number(cp.tien_dien) || 0,
+            days: Number(cp.so_ngay) || 0,
             isCurrentPeriod: true,
             period: {
-                start: currentPeriod.start,
-                end: currentPeriod.end_ky
+                start: this.parseVNDate(cp.tu_ngay),
+                end: this.parseVNDate(cp.ket_thuc_ky || cp.den_ngay),
             },
-            details: billCalculation.details
+            details: {
+                subtotal: cp.tien_truoc_thue != null ? Number(cp.tien_truoc_thue) : null,
+                tax: cp.thue != null ? Number(cp.thue) : null,
+                taxLabel: cp.nhan_thue || 'Thuế GTGT',
+                tariffName: cp.ten_loai_gia || '',
+            },
         };
     }
 

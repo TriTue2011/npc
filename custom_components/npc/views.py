@@ -1,5 +1,6 @@
 """HTTP views for EVN integration."""
 
+import functools
 import json
 import logging
 import mimetypes
@@ -9,9 +10,80 @@ from pathlib import Path
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 
-from .const import DOMAIN, CONF_CUSTOMER_ID
+from .const import (
+    BIEU_GIA_MAC_DINH,
+    CONF_CUSTOMER_ID,
+    CONF_LOAI_GIA,
+    CONF_NGAYDAUKY,
+    CONF_SO_HO,
+    DOMAIN,
+    LOAI_GIA_MAC_DINH,
+    SO_HO_MAC_DINH,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def _run_sync(hass, func, *args, **kwargs):
+    """Chạy hàm đồng bộ trong executor nếu hass hỗ trợ, ngược lại gọi trực tiếp."""
+    if hass is not None and hasattr(hass, "async_add_executor_job"):
+        return await hass.async_add_executor_job(functools.partial(func, *args, **kwargs))
+    return func(*args, **kwargs)
+
+
+def _lay_cau_hinh_cong_to(hass, account, ngaydauky_param=None):
+    """Đọc (ngaydauky, loai_gia, so_ho, bang_loai_gia) của một công tơ từ HA."""
+    domain_data = (hass.data.get(DOMAIN, {}) if hass is not None else {}) or {}
+    tariff_data = domain_data.get("tariff_data") or {}
+    bang_loai_gia = tariff_data.get("loai_gia") or BIEU_GIA_MAC_DINH
+
+    ngaydauky = 1
+    loai_gia = LOAI_GIA_MAC_DINH
+    so_ho = SO_HO_MAC_DINH
+    found = False
+
+    if hass is not None and hasattr(hass, "config_entries"):
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.data.get(CONF_CUSTOMER_ID) == account:
+                opts = entry.options or {}
+                try:
+                    ngaydauky = int(opts.get(CONF_NGAYDAUKY, entry.data.get(CONF_NGAYDAUKY, 1)))
+                except (ValueError, TypeError):
+                    ngaydauky = 1
+                loai_gia = opts.get(CONF_LOAI_GIA, LOAI_GIA_MAC_DINH)
+                try:
+                    so_ho = max(1, int(opts.get(CONF_SO_HO, SO_HO_MAC_DINH)))
+                except (ValueError, TypeError):
+                    so_ho = SO_HO_MAC_DINH
+                found = True
+                break
+
+    if not found:
+        for val in domain_data.values():
+            if isinstance(val, dict) and val.get("customer_id") == account:
+                try:
+                    ngaydauky = int(val.get("ngaydauky", 1))
+                except (ValueError, TypeError):
+                    ngaydauky = 1
+                loai_gia = val.get("loai_gia", LOAI_GIA_MAC_DINH)
+                try:
+                    so_ho = max(1, int(val.get("so_ho", SO_HO_MAC_DINH)))
+                except (ValueError, TypeError):
+                    so_ho = SO_HO_MAC_DINH
+                break
+
+    if loai_gia not in bang_loai_gia:
+        loai_gia = LOAI_GIA_MAC_DINH
+
+    if ngaydauky_param is not None and str(ngaydauky_param).strip() != "":
+        try:
+            ndk_override = int(str(ngaydauky_param).strip())
+            if 1 <= ndk_override <= 31:
+                ngaydauky = ndk_override
+        except (ValueError, TypeError):
+            pass
+
+    return max(1, min(31, int(ngaydauky))), loai_gia, max(1, int(so_ho)), bang_loai_gia
 
 
 class EVNPingView(HomeAssistantView):
@@ -137,11 +209,27 @@ class EVNOptionsView(HomeAssistantView):
             for entry in entries:
                 customer_id = entry.data.get(CONF_CUSTOMER_ID)
                 if customer_id:
+                    opts = entry.options or {}
+                    try:
+                        ngaydauky = max(
+                            1,
+                            min(31, int(opts.get(CONF_NGAYDAUKY, entry.data.get(CONF_NGAYDAUKY, 1)))),
+                        )
+                    except (ValueError, TypeError):
+                        ngaydauky = 1
+                    loai_gia = opts.get(CONF_LOAI_GIA, LOAI_GIA_MAC_DINH)
+                    try:
+                        so_ho = max(1, int(opts.get(CONF_SO_HO, SO_HO_MAC_DINH)))
+                    except (ValueError, TypeError):
+                        so_ho = SO_HO_MAC_DINH
                     accounts.append({
                         "userevn": customer_id,
                         "id": customer_id,
                         "name": f"EVN {customer_id}",
-                        "customer_id": customer_id
+                        "customer_id": customer_id,
+                        "ngaydauky": ngaydauky,
+                        "loai_gia": loai_gia,
+                        "so_ho": so_ho,
                     })
             
             _LOGGER.info("EVNOptionsView returning accounts: %s", accounts)
@@ -170,10 +258,16 @@ class EVNMonthlyDataView(HomeAssistantView):
         """Get monthly data for account."""
         try:
             # Get data from database using utils
-            from .utils import layhoadon_tatca
+            from .utils import layhoadon_tatca, tinh_ky_hien_tai_cong_to
+
+            hass = request.app.get("hass", self.hass)
+            ngaydauky_param = request.query.get("ngaydauky") if hasattr(request, "query") else None
+            ngaydauky, loai_gia, so_ho, bang_loai_gia = _lay_cau_hinh_cong_to(
+                hass, account, ngaydauky_param
+            )
 
             # Lấy hóa đơn TẤT CẢ các năm (không chốt năm hiện tại) để xem dữ liệu cũ
-            bills = layhoadon_tatca(account)
+            bills = await _run_sync(hass, layhoadon_tatca, account)
 
             # Format data for webui
             # layhoadon_tatca trả tuple: (thang, nam, tien_dien, san_luong_kwh)
@@ -187,7 +281,7 @@ class EVNMonthlyDataView(HomeAssistantView):
                 try:
                     thang = bill[0] if isinstance(bill, tuple) else bill.get("thang", 0)
                     nam = bill[1] if isinstance(bill, tuple) else bill.get("nam", 0)
-                    tien_dien = bill[2] if isinstance(bill, tuple) else bill.get("tien_dien", 0)
+                    tien_dien = bill[2] if isinstance(bill, tuple) else bill.get("tien_dien")
                     san_luong = bill[3] if isinstance(bill, tuple) else bill.get("san_luong_kwh", 0)
 
                     # Safely convert to int/float
@@ -200,33 +294,99 @@ class EVNMonthlyDataView(HomeAssistantView):
                     except (ValueError, TypeError):
                         nam_int = 0
                     try:
-                        tien_dien_float = float(tien_dien) if tien_dien is not None else 0
-                    except (ValueError, TypeError):
-                        tien_dien_float = 0
-                    try:
                         san_luong_float = float(san_luong) if san_luong is not None else 0
                     except (ValueError, TypeError):
                         san_luong_float = 0
+
+                    # Chỉ ghi vào TienDien khi thực sự đã có hóa đơn EVN (> 0),
+                    # tránh ghi "Tiền Điện": 0 giả cho tháng chưa ra hóa đơn.
+                    tien_dien_float = None
+                    if tien_dien is not None:
+                        try:
+                            val = float(tien_dien)
+                            if val > 0:
+                                tien_dien_float = val
+                        except (ValueError, TypeError):
+                            tien_dien_float = None
 
                     monthly_data["SanLuong"].append({
                         "Tháng": thang_int,
                         "Năm": nam_int,
                         "Điện tiêu thụ (KWh)": san_luong_float
                     })
-                    monthly_data["TienDien"].append({
-                        "Tháng": thang_int,
-                        "Năm": nam_int,
-                        "Tiền Điện": tien_dien_float
-                    })
+                    if tien_dien_float is not None:
+                        monthly_data["TienDien"].append({
+                            "Tháng": thang_int,
+                            "Năm": nam_int,
+                            "Tiền Điện": tien_dien_float
+                        })
                 except Exception as bill_ex:
                     _LOGGER.warning("Error processing bill %s: %s", bill, str(bill_ex))
                     continue
-            
+
+            current_period = await _run_sync(
+                hass,
+                tinh_ky_hien_tai_cong_to,
+                account,
+                ngaydauky=ngaydauky,
+                loai_gia=loai_gia,
+                so_ho=so_ho,
+                bang_loai_gia=bang_loai_gia,
+            )
+            loai_cfg = bang_loai_gia.get(loai_gia) or {}
+            monthly_data["current_period"] = current_period
+            monthly_data["tariff_info"] = {
+                "loai_gia": loai_gia,
+                "ten_loai_gia": loai_cfg.get("ten", ""),
+                "so_ho": so_ho,
+                "ngaydauky": ngaydauky,
+            }
+
             _LOGGER.info("EVNMonthlyDataView returning data for %s: %d months", account, len(monthly_data["SanLuong"]))
             return web.json_response(monthly_data)
             
         except Exception as ex:
             _LOGGER.error("Error getting monthly data for %s: %s", account, str(ex), exc_info=True)
+            return web.json_response(
+                {"error": str(ex)},
+                status=500
+            )
+
+
+class EVNCurrentPeriodView(HomeAssistantView):
+    """View to return current billing period consumption and cost from server."""
+
+    url = "/api/npc/current-period/{account}"
+    name = "api:npc:current_period"
+    requires_auth = False
+
+    def __init__(self, hass):
+        """Initialize the view."""
+        self.hass = hass
+
+    async def get(self, request, account):
+        """Get current period data for account."""
+        try:
+            from .utils import tinh_ky_hien_tai_cong_to
+
+            hass = request.app.get("hass", self.hass)
+            ngaydauky_param = request.query.get("ngaydauky") if hasattr(request, "query") else None
+            ngaydauky, loai_gia, so_ho, bang_loai_gia = _lay_cau_hinh_cong_to(
+                hass, account, ngaydauky_param
+            )
+
+            data = await _run_sync(
+                hass,
+                tinh_ky_hien_tai_cong_to,
+                account,
+                ngaydauky=ngaydauky,
+                loai_gia=loai_gia,
+                so_ho=so_ho,
+                bang_loai_gia=bang_loai_gia,
+            )
+            return web.json_response(data)
+        except Exception as ex:
+            _LOGGER.error("Error getting current period for %s: %s", account, str(ex), exc_info=True)
             return web.json_response(
                 {"error": str(ex)},
                 status=500
@@ -248,49 +408,39 @@ class EVNDailyDataView(HomeAssistantView):
         """Get daily data for account."""
         try:
             # Get data from database using utils
-            from .utils import laykhoangtieuthukynay
+            from .utils import laykhoangtieuthukynay, tinh_chi_phi_theo_ngay
+
+            hass = request.app.get("hass", self.hass)
+            ngaydauky_param = request.query.get("ngaydauky") if hasattr(request, "query") else None
+            ngaydauky, loai_gia, so_ho, bang_loai_gia = _lay_cau_hinh_cong_to(
+                hass, account, ngaydauky_param
+            )
 
             # Lấy TOÀN BỘ lịch sử (không chốt 365 ngày) để xem được dữ liệu cũ.
             # Database chỉ có từ khi EVN bắt đầu ghi nên mốc 2020 là đủ rộng.
             today = datetime.now()
             start_date = datetime(2020, 1, 1)
-            
+
             # laykhoangtieuthukynay expects format dd/mm/yyyy and converts to dd-mm-yyyy
-            # So we pass dd/mm/yyyy format
-            rows = laykhoangtieuthukynay(
+            rows = await _run_sync(
+                hass,
+                laykhoangtieuthukynay,
                 account,
                 start_date.strftime("%d/%m/%Y"),
-                today.strftime("%d/%m/%Y")
+                today.strftime("%d/%m/%Y"),
             )
-            
-            # Format data for webui
-            formatted_data = []
-            for row in rows:
-                try:
-                    ngay = row[0] if row[0] else ""
-                    # Safely convert to float
-                    try:
-                        chi_so = float(row[1]) if row[1] is not None else 0
-                    except (ValueError, TypeError):
-                        chi_so = 0
-                    try:
-                        tieu_thu = float(row[2]) if row[2] is not None else 0
-                    except (ValueError, TypeError):
-                        tieu_thu = 0
-                    
-                    # Calculate cost (simplified, you may need to adjust)
-                    cost = tieu_thu * 2000  # Rough estimate
-                    
-                    formatted_data.append({
-                        "Ngày": ngay,
-                        "Điện tiêu thụ (kWh)": tieu_thu,
-                        "Tiền điện (VND)": int(cost),
-                        "CHISO": chi_so
-                    })
-                except Exception as row_ex:
-                    _LOGGER.warning("Error processing row %s: %s", row, str(row_ex))
-                    continue
-            
+
+            formatted_data = await _run_sync(
+                hass,
+                tinh_chi_phi_theo_ngay,
+                account,
+                rows,
+                ngaydauky=ngaydauky,
+                loai_gia=loai_gia,
+                so_ho=so_ho,
+                bang_loai_gia=bang_loai_gia,
+            )
+
             _LOGGER.info("EVNDailyDataView returning data for %s: %d days", account, len(formatted_data))
             return web.json_response(formatted_data)
             

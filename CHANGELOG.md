@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026.12.4 (2026-12-19)
+
+- Cải thiện giao diện **EVN Monitor (WebUI) trên điện thoại** (360–414px, chế độ tối và các chủ đề sáng):
+  - **Hàng nút dưới bộ chọn tự xuống dòng gọn gàng**: thông tin chu kỳ chiếm trọn 1 hàng; nút «Cấu hình chu kỳ» luôn hiển thị đủ chữ (không cắt, không ẩn chữ thành icon) và ô chọn chủ đề tự xuống dòng khi hẹp (`min-width: 180px`, `min-height: 44px`).
+  - **Đồng bộ bộ chọn năm & tháng**: hiển thị nhãn `Năm YYYY` / `Tất cả các năm` khớp trạng thái lọc `currentYear`; tự chuyển về năm có dữ liệu gần nhất khi đổi công tơ; sửa lỗi lọc năm cũ bị gán nhầm nhãn «Kỳ này» của năm hiện tại; truyền đủ mảng tháng để thẻ thứ 4 vẫn so sánh được với kỳ trước; sửa click biểu đồ/thẻ khi đang xem «Tất cả các năm».
+  - **Rõ nghĩa so sánh trên thẻ tổng quan**: ghi rõ đơn vị và mốc (`kWh/ngày (...) so với kỳ trước`), tách `Thấp nhất` / `Cao nhất` / `TB ngày`, sửa lại màu tăng tiêu thụ (đỏ) và giảm tiêu thụ (xanh), chuyển lưới sang 1 cột dưới `640px`.
+  - **Định dạng số kiểu Việt Nam thống nhất** (`window.VNFormat`): dấu phẩy thập phân, dấu chấm hàng nghìn (ví dụ `202,9`, `378,17`, `546.035`), không bị `-0,0`, thống nhất đơn vị `VND` (bỏ `VNĐ`) trên toàn WebUI, biểu đồ và bảng chi tiết.
+  - **Chữ dễ đọc (`>= 14px`) & vùng bấm chạm (`>= 44px`)**, thêm trạng thái rỗng/lỗi kèm nút «Thử lại» (`#appStatusBanner`), thanh tải nổi ở đầu màn hình (`#mainLoader`), guard khi Chart.js không tải được, tắt animation nặng trên di động và bỏ liên kết `manifest.webmanifest` gây lỗi 404 console.
+  - **Tải nhanh hơn & hết ghi đè biểu đồ**: gọi song song 3 API bằng `Promise.all`, bỏ `setTimeout(500)` khởi động và bỏ `setTimeout(1000)` ghi đè biểu đồ ngày sau khi tải trang.
+  - Việt hóa nhãn chủ đề, ô tìm kiếm, bảng chi tiết, modal cấu hình và bổ sung bộ kiểm thử tự động `tests/test_webui_mobile_ui.py`; nâng `manifest.json` lên `2026.12.4`.
+
+## 2026.12.3 (2026-12-19)
+
+- Đồng bộ **một nguồn tính giá điện** giữa cảm biến custom và giao diện EVN Monitor (WebUI): tách lõi tính chung (`tinh_tien_ky_cong_to`, `tinh_ky_hien_tai_cong_to`, `tinh_chi_phi_theo_ngay`) trong `utils.py` và nối `sensor.py` dùng chung.
+- Cập nhật HTTP API (`views.py`): thêm endpoint `/api/npc/current-period/{account}`; `/api/npc/daily/{account}` trả tiền điện từng ngày, tiền lũy kế kỳ, tiêu thụ lũy kế kỳ, đơn giá TB và mã kỳ theo đúng loại giá/phiên bản ngày/VAT/số hộ; `/api/npc/monthly/{account}` giữ nguyên tiền hóa đơn EVN đã chốt (không ghi `0` giả cho dòng `NULL`) và kèm `current_period`/`tariff_info`; `/api/npc/options` bổ sung `ngaydauky`, `loai_gia`, `so_ho`.
+- Xóa sạch bảng giá 6 bậc cũ (`1984/2050/2380/2998/3350/3460`) và VAT cứng `8%` trong WebUI JS (`data.js`, `main.js`, `charts.js`); hiển thị trực tiếp số tiền từ server cho «Kỳ này», bảng chi tiết ngày và tooltip biểu đồ.
+- Bổ sung bộ test `tests/test_webui_api_gia_dien.py` (sinh hoạt, kinh doanh `kd_khac_ha_ap`, kỳ vắt `01/11`, tùy chỉnh VAT/số hộ, hóa đơn `monthly_bill`, chống hồi quy JS) và nâng phiên bản `manifest.json` lên `2026.12.3`.
+
 ## 2026.12.1 (2026-12-19)
 
 - Nạp sẵn **15 loại biểu giá điện** hiện hành theo **QĐ 2892/QĐ-BCT** (hiệu lực từ 01/11/2026, chưa gồm VAT 8%) cùng lịch sử giá cũ đã kiểm chứng (Sinh hoạt 6 bậc, Kinh doanh khác hạ áp, HCSN chiếu sáng & đơn vị HCSN hạ áp).

@@ -5,7 +5,105 @@ class UIManager {
     constructor() {
         this.setupEventListeners();
         this.setupAnimations();
-    }    // Setup các event listeners
+    }
+
+    escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        }[ch]));
+    }
+
+    // Internal VNFormat helpers with Intl.NumberFormat('vi-VN') fallback
+    formatNumber(value, minDecimals = 0, maxDecimals = minDecimals) {
+        const num = Number(value);
+        const safe = Number.isFinite(num) ? num : 0;
+        if (window.VNFormat && typeof window.VNFormat.number === 'function') {
+            return window.VNFormat.number(safe, minDecimals, maxDecimals);
+        }
+        return new Intl.NumberFormat('vi-VN', {
+            minimumFractionDigits: minDecimals,
+            maximumFractionDigits: maxDecimals
+        }).format(safe);
+    }
+
+    formatKwh(value, decimals = 2) {
+        const num = Number(value);
+        const safe = Number.isFinite(num) ? num : 0;
+        if (window.VNFormat && typeof window.VNFormat.kwh === 'function') {
+            return window.VNFormat.kwh(safe, decimals);
+        }
+        return this.formatNumber(safe, decimals, decimals);
+    }
+
+    formatVnd(value) {
+        const num = Number(value);
+        const safe = Number.isFinite(num) ? num : 0;
+        if (window.VNFormat && typeof window.VNFormat.vnd === 'function') {
+            return window.VNFormat.vnd(safe);
+        }
+        return new Intl.NumberFormat('vi-VN', {
+            maximumFractionDigits: 0
+        }).format(Math.round(safe));
+    }
+
+    formatSigned(value, decimals = 1) {
+        const num = Number(value);
+        const safe = Number.isFinite(num) ? num : 0;
+        if (window.VNFormat && typeof window.VNFormat.signed === 'function') {
+            return window.VNFormat.signed(safe, decimals);
+        }
+        const prefix = safe > 0 ? '+' : '';
+        return `${prefix}${this.formatNumber(safe, decimals, decimals)}`;
+    }
+
+    // Parse dd-mm-yyyy or yyyy-mm-dd to local midnight (never use new Date('YYYY-MM-DD'))
+    parseVNDateSafe(str) {
+        if (!str) return null;
+        if (str instanceof Date) {
+            return Number.isNaN(str.getTime())
+                ? null
+                : new Date(str.getFullYear(), str.getMonth(), str.getDate());
+        }
+        if (typeof str !== 'string') return null;
+
+        const trimmed = str.trim();
+        let year;
+        let month;
+        let day;
+
+        const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+        const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+
+        if (dmyMatch) {
+            day = parseInt(dmyMatch[1], 10);
+            month = parseInt(dmyMatch[2], 10);
+            year = parseInt(dmyMatch[3], 10);
+        } else if (ymdMatch) {
+            year = parseInt(ymdMatch[1], 10);
+            month = parseInt(ymdMatch[2], 10);
+            day = parseInt(ymdMatch[3], 10);
+        } else {
+            return null;
+        }
+
+        if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+        const dt = new Date(year, month - 1, day);
+        if (
+            Number.isNaN(dt.getTime()) ||
+            dt.getFullYear() !== year ||
+            dt.getMonth() !== month - 1 ||
+            dt.getDate() !== day
+        ) {
+            return null;
+        }
+        return dt;
+    }
+
+    // Setup các event listeners
     setupEventListeners() {
         // Ripple effect for all buttons
         document.addEventListener('click', (e) => {
@@ -28,27 +126,18 @@ class UIManager {
         const btn = e.target;
         const circle = document.createElement('span');
         circle.className = 'ripple';
-        
+
         const rect = btn.getBoundingClientRect();
         circle.style.left = (e.clientX - rect.left) + 'px';
         circle.style.top = (e.clientY - rect.top) + 'px';
         circle.style.width = circle.style.height = Math.max(rect.width, rect.height) + 'px';
-        
+
         btn.appendChild(circle);
         setTimeout(() => circle.remove(), 600);
-    }    // Change theme function
+    }
+
+    // Change theme function
     changeTheme(themeName) {
-        // Remove all existing theme classes
-        const themes = [
-            'dark-gradient', 'cyberpunk', 'neon-dreams', 'aurora-borealis', 
-            'synthwave', 'glassmorphism', 'neubrutalism', 'matrix-rain', 
-            'sunset-vibes', 'ocean-depth', 'midnight-purple', 'golden-hour', 
-            'forest-mist', 'cosmic-dust', 'tokyo-night', 'minimal-light'
-        ];
-        themes.forEach(theme => {
-            document.body.removeAttribute('data-theme');
-        });
-        // Apply new theme
         document.body.setAttribute('data-theme', themeName);
         // Save theme preference (safe)
         if (!window.__DISABLE_THEME_PERSISTENCE__ && this.isLocalStorageAvailable()) {
@@ -67,28 +156,22 @@ class UIManager {
         // Apply theme to form elements
         this.applyThemeToFormElements(themeName);
         // Trigger chart updates
-        if (window.chartManager) {
-            window.chartManager.updateChartsTheme();
-        }
-        
+        (window.chartManager || window.app?.chartManager)?.updateChartsTheme();
     }
-      // Apply theme to form elements and containers
+
+    // Apply theme to form elements and containers
     applyThemeToFormElements(themeName) {
-        // Apply to form elements
         const formElements = document.querySelectorAll('select, input[type="date"]');
         formElements.forEach(element => {
-            // Remove any existing theme classes
             element.className = element.className.replace(/theme-\w+/g, '');
-            // Add new theme class if needed (handled by CSS data-theme attribute)
         });
-        
-        // Apply to search results container
+
         const searchResultsContainer = document.getElementById('searchResult');
         if (searchResultsContainer) {
             searchResultsContainer.style.transition = 'background-color 0.5s, border-color 0.5s, box-shadow 0.5s';
         }
     }
-    
+
     // Load saved theme
     loadSavedTheme() {
         let savedTheme = 'dark-gradient';
@@ -121,103 +204,120 @@ class UIManager {
             }
         }
     }
-    
+
     // Get theme display name
     getThemeDisplayName(themeName) {
         const themeNames = {
-            'dark-gradient': 'Dark Gradient',
-            'cyberpunk': 'Cyberpunk 2025',
-            'neon-dreams': 'Neon Dreams',
-            'aurora-borealis': 'Aurora Borealis',
+            'dark-gradient': 'Tối chuyển sắc',
+            'cyberpunk': 'Cyberpunk',
+            'neon-dreams': 'Đêm Neon',
+            'aurora-borealis': 'Cực quang',
             'synthwave': 'Synthwave',
-            'glassmorphism': 'Glassmorphism',
-            'neubrutalism': 'Neubrutalism',
-            'matrix-rain': 'Matrix Rain',
-            'sunset-vibes': 'Sunset Vibes',
-            'ocean-depth': 'Ocean Depth',
-            'midnight-purple': 'Midnight Purple',
-            'golden-hour': 'Golden Hour',
-            'forest-mist': 'Forest Mist',
-            'cosmic-dust': 'Cosmic Dust',
-            'tokyo-night': 'Tokyo Night',
-            'minimal-light': 'Minimal Light'
+            'glassmorphism': 'Kính mờ',
+            'neubrutalism': 'Tương phản mạnh',
+            'matrix-rain': 'Ma trận xanh',
+            'sunset-vibes': 'Hoàng hôn',
+            'ocean-depth': 'Đại dương',
+            'midnight-purple': 'Tím nửa đêm',
+            'golden-hour': 'Giờ vàng',
+            'forest-mist': 'Sương rừng',
+            'cosmic-dust': 'Vũ trụ',
+            'tokyo-night': 'Đêm Tokyo',
+            'minimal-light': 'Sáng tối giản'
         };
         return themeNames[themeName] || themeName;
     }
 
     // Populate year select dropdown
-    populateYearSelect(years) {
+    populateYearSelect(years, selectedYear = null) {
         const yearSelect = document.getElementById('yearSelect');
         if (!yearSelect) return;
-        
-        // Keep the "all" option
-        const currentValue = yearSelect.value;
+
         yearSelect.innerHTML = '<option value="all">Tất cả các năm</option>';
-        
-        // Add year options in descending order
-        years.sort((a, b) => b - a).forEach(year => {
+
+        const sortedYears = Array.isArray(years)
+            ? [...years].sort((a, b) => b - a)
+            : [];
+
+        sortedYears.forEach(year => {
             const option = document.createElement('option');
-            option.value = year;
-            option.textContent = year;
+            option.value = String(year);
+            option.textContent = `Năm ${year}`;
             yearSelect.appendChild(option);
         });
-        
-        // Restore selection if still valid
-        if (currentValue && (currentValue === 'all' || years.includes(parseInt(currentValue)))) {
-            yearSelect.value = currentValue;
+
+        if (selectedYear === null || selectedYear === 'all' || selectedYear === '') {
+            yearSelect.value = 'all';
+        } else {
+            const parsedYear = parseInt(selectedYear, 10);
+            yearSelect.value = sortedYears.includes(parsedYear) ? String(parsedYear) : 'all';
         }
     }
 
-    // Render summary container    // Render summary container - Old design style
+    // Render summary container
     renderSummaryContainer(trendData) {
         const summaryContainer = document.getElementById('summaryContainer');
+        if (!summaryContainer) return;
+
+        if (!Array.isArray(trendData) || trendData.length === 0) {
+            summaryContainer.innerHTML = '<div class="summary-empty">Chưa có dữ liệu tiêu thụ cho bộ lọc này.</div>';
+            return;
+        }
+
         summaryContainer.innerHTML = '';
-        
-        // Check if mobile for additional responsive class
-        const isMobile = window.innerWidth <= 480;
-        
+
         trendData.forEach((data, index) => {
             const summaryDiv = document.createElement('div');
             summaryDiv.className = 'summary-month-card';
             summaryDiv.id = `summary-month-${index}`;
-            
-            // Determine trend color and symbol
+            summaryDiv.dataset.monthYear = data.monthYear || '';
+            summaryDiv.setAttribute('role', 'button');
+            summaryDiv.setAttribute('tabindex', '0');
+
+            const labelMY = (data.monthYear || '').replace('-', '/');
+            const title = data.isCurrentPeriod ? `Kỳ này (${labelMY})` : `Tháng ${labelMY}`;
+
             let trendSymbol = '—';
             let trendClass = 'neutral';
-            if (data.trend === 'up') {
-                trendSymbol = '▲';
-                trendClass = 'positive';
-            } else if (data.trend === 'down') {
-                trendSymbol = '▼';
-                trendClass = 'negative';
-            }            summaryDiv.innerHTML = `
-                <h4>${data.isCurrentPeriod ? 'Kỳ này' : `Tháng ${data.monthNum.toString().padStart(2, '0')}`}</h4>
+            let trendText = '— Chưa có kỳ trước để so sánh';
+            if (data.hasPrevComparison) {
+                if (data.trend === 'up') {
+                    trendSymbol = '▲';
+                    trendClass = 'positive';
+                } else if (data.trend === 'down') {
+                    trendSymbol = '▼';
+                    trendClass = 'negative';
+                }
+                trendText = `${trendSymbol} ${this.formatSigned(data.trendValue, 1)} kWh/ngày (${this.formatSigned(data.trendPercent, 1)}%) so với kỳ trước`;
+            }
+
+            summaryDiv.innerHTML = `
+                <h4>${title}</h4>
                 <div class="summary-stat-inline">
                     <i class="fas fa-bolt text-yellow-400"></i>
                     <span>Tổng:</span>
-                    <strong>${data.totalConsumption.toFixed(1)}</strong>
+                    <strong>${this.formatKwh(data.totalConsumption, 1)}</strong>
                     <span>kWh</span>
                 </div>
                 <div class="summary-stat-inline">
                     <i class="fas fa-coins text-green-400"></i>
                     <span>Tiền:</span>
-                    <strong>${data.monthlyCost.toLocaleString()}</strong>
+                    <strong>${this.formatVnd(data.monthlyCost)}</strong>
                     <span>VND</span>
-                </div>                <div class="summary-stat-row">
+                </div>
+                <div class="summary-stat-row">
                     <span class="min-value">
-                        Min: <i class="fas fa-arrow-down text-blue-500"></i><strong class="text-blue-500">${data.min.toFixed(1)}</strong>
+                        Thấp nhất: <strong class="text-blue-400">${this.formatKwh(data.min, 1)}</strong> kWh
                     </span>
                     <span class="max-value">
-                        Max: <i class="fas fa-arrow-up text-red-500"></i><strong class="text-red-500">${data.max.toFixed(1)}</strong>
+                        Cao nhất: <strong class="text-red-400">${this.formatKwh(data.max, 1)}</strong> kWh
                     </span>
                 </div>
-                <div class="summary-change ${trendClass}" style="display: flex; justify-content: space-between; align-items: center; font-size: min(0.85em, 3.2vw); margin-top: 4px;">
-                    <span class="summary-trend" style="font-size: clamp(0.7em, 2vw, 1em);">
-                        ${trendSymbol} ${data.trendValue > 0 ? '+' : ''}${data.trendValue.toFixed(1)} (${data.trendPercent > 0 ? '+' : ''}${data.trendPercent.toFixed(1)}%)
-                    </span>
-                    <span class="summary-avg" style="color: var(--text-secondary); font-size: clamp(0.7em, 2vw, 1em);">
-                        Avg: <strong style="color: var(--text-primary);">${data.avg.toFixed(1)}</strong>
-                    </span>
+                <div class="summary-avg-row">
+                    TB ngày: <strong>${this.formatKwh(data.avg, 1)}</strong> kWh/ngày
+                </div>
+                <div class="summary-change ${trendClass}">
+                    <span class="summary-trend">${trendText}</span>
                 </div>
             `;
             summaryContainer.appendChild(summaryDiv);
@@ -226,6 +326,7 @@ class UIManager {
 
     // Update summary numbers with animation
     updateSummaryNumbers(summary) {
+        if (!summary) return;
         this.animateCounterUp(document.getElementById('totalCost'), summary.totalCost, 0);
         this.animateCounterUp(document.getElementById('avgMonthlyCost'), summary.avgMonthlyCost, 0);
         this.animateCounterUp(document.getElementById('avgMonthlyConsumption'), summary.avgMonthlyConsumption, 2);
@@ -235,61 +336,88 @@ class UIManager {
     // Counter up animation
     animateCounterUp(element, value, decimals = 0) {
         if (!element) return;
-        
-        const duration = 900;
-        const start = parseFloat(element.textContent.replace(/,/g, '')) || 0;
-        const end = value;
+
+        if (element._counterRafId) {
+            cancelAnimationFrame(element._counterRafId);
+            element._counterRafId = null;
+        }
+
+        const rawStart = parseFloat(element.dataset.rawValue);
+        const start = Number.isFinite(rawStart) ? rawStart : 0;
+        const numericValue = Number(value);
+        const end = Number.isFinite(numericValue) ? numericValue : 0;
+        const formatVal = (v) => (decimals > 0 ? this.formatNumber(v, decimals, decimals) : this.formatVnd(v));
+
+        element.dataset.rawValue = String(end);
+
+        const prefersReducedMotion =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        if (prefersReducedMotion || start === end) {
+            element.textContent = formatVal(end);
+            return;
+        }
+
+        const duration = 450;
         const startTime = performance.now();
-        
-        if (start === end) return;
-        
+
         const animate = (now) => {
             const elapsed = now - startTime;
             const progress = Math.min(elapsed / duration, 1);
             const current = start + (end - start) * progress;
-            
-            if (decimals > 0) {
-                element.textContent = current.toLocaleString(undefined, { maximumFractionDigits: decimals });
-            } else {
-                element.textContent = Math.round(current).toLocaleString();
-            }
-            
+
+            element.textContent = formatVal(current);
+
             if (progress < 1) {
-                requestAnimationFrame(animate);
+                element._counterRafId = requestAnimationFrame(animate);
             } else {
-                element.textContent = decimals > 0 ? 
-                    end.toLocaleString(undefined, { maximumFractionDigits: decimals }) : 
-                    Math.round(end).toLocaleString();
+                element._counterRafId = null;
+                element.textContent = formatVal(end);
                 element.classList.add('changed');
                 setTimeout(() => element.classList.remove('changed'), 700);
             }
         };
-        
-        requestAnimationFrame(animate);
+
+        element._counterRafId = requestAnimationFrame(animate);
     }
 
     // Populate month select
-    populateMonthSelect(uniqueMonths) {
+    populateMonthSelect(uniqueMonths, selectedMonth = null, currentPeriodMonthYear = null) {
         const monthSelect = document.getElementById('monthSelect');
+        if (!monthSelect) return;
+
         monthSelect.innerHTML = '';
-        
+
+        if (!uniqueMonths || uniqueMonths.length === 0) {
+            monthSelect.innerHTML = '<option value="" disabled selected>Chưa có dữ liệu tháng</option>';
+            return;
+        }
+
         uniqueMonths.forEach(monthYear => {
             const option = document.createElement('option');
             option.value = monthYear;
-            option.textContent = `Tháng ${monthYear}`;
+            const labelMY = monthYear.replace('-', '/');
+            option.textContent = (currentPeriodMonthYear && monthYear === currentPeriodMonthYear)
+                ? `Kỳ này (${labelMY})`
+                : `Tháng ${labelMY}`;
             monthSelect.appendChild(option);
         });
-        
-        if (uniqueMonths.length > 0) {
-            monthSelect.value = uniqueMonths[0];
-        }
+
+        monthSelect.value = (selectedMonth && uniqueMonths.includes(selectedMonth))
+            ? selectedMonth
+            : uniqueMonths[0];
     }
 
     // Populate account select
     populateAccountSelect(accounts) {
         const accountSelect = document.getElementById('accountSelect');
+        if (!accountSelect) return;
+
         accountSelect.innerHTML = '';
-        
+
+        if (!Array.isArray(accounts)) return;
+
         accounts.forEach((account, index) => {
             const option = document.createElement('option');
             option.value = account.userevn;
@@ -303,26 +431,70 @@ class UIManager {
     updateAccountAvatar(account) {
         const avatar = document.getElementById('accountAvatar');
         if (!avatar) return;
-        
+
         if (!account) {
             avatar.innerHTML = '<i class="fas fa-user"></i>';
             return;
         }
-        
+
         // Lấy ký tự đầu hoặc số cuối tài khoản làm avatar
         let display = account[0];
-        if (/\d/.test(account[account.length-1])) {
-            display = account[account.length-1];
+        if (/\d/.test(account[account.length - 1])) {
+            display = account[account.length - 1];
         }
         avatar.textContent = display;
-    }    // Render search results - simplified as we now use the modal dialog directly
+    }
+
+    // Show status banner (error / info) with optional retry button
+    showStatusBanner(message, { type = 'error', showRetry = false, onRetry = null } = {}) {
+        const banner = document.getElementById('appStatusBanner');
+        const icon = document.getElementById('appStatusIcon');
+        const msgEl = document.getElementById('appStatusMessage');
+        const retryBtn = document.getElementById('appStatusRetryBtn');
+
+        if (!banner) return;
+
+        banner.className = `status-banner ${type}`;
+        banner.classList.remove('hidden');
+
+        if (icon) {
+            icon.className = type === 'info' ? 'fas fa-info-circle' : 'fas fa-exclamation-triangle';
+        }
+        if (msgEl) {
+            msgEl.textContent = message;
+        }
+        if (retryBtn) {
+            if (showRetry && typeof onRetry === 'function') {
+                retryBtn.classList.remove('hidden');
+                retryBtn.onclick = onRetry;
+            } else {
+                retryBtn.classList.add('hidden');
+                retryBtn.onclick = null;
+            }
+        }
+    }
+
+    // Hide status banner
+    hideStatusBanner() {
+        const banner = document.getElementById('appStatusBanner');
+        const retryBtn = document.getElementById('appStatusRetryBtn');
+
+        if (banner) {
+            banner.classList.add('hidden');
+        }
+        if (retryBtn) {
+            retryBtn.onclick = null;
+        }
+    }
+
+    // Render search results - kept for compatibility
     renderSearchResults(filteredData, summary = null, showSummary = false) {
-        // This function is kept for compatibility, but we now show results directly in the modal
-        // The search results container is no longer used
-    }// Khởi tạo ô kết quả tìm kiếm - not needed anymore as we now use the detail modal directly
+        // Results are now shown directly in the detail modal
+    }
+
+    // Initialize search results - kept for compatibility
     initializeSearchResults() {
-        // This function is kept for compatibility but no longer needs to do anything
-        // since we're now showing results directly in the modal popup
+        // Results are now shown directly in the detail modal
     }
 
     // Clear all data displays
@@ -330,24 +502,36 @@ class UIManager {
         const elements = ['totalCost', 'avgMonthlyCost', 'avgMonthlyConsumption', 'avgDailyConsumption'];
         elements.forEach(id => {
             const element = document.getElementById(id);
-            if (element) element.textContent = '';
+            if (element) {
+                if (element._counterRafId) {
+                    cancelAnimationFrame(element._counterRafId);
+                    element._counterRafId = null;
+                }
+                element.dataset.rawValue = '0';
+                element.textContent = '0';
+            }
         });
-        
+
         const monthSelect = document.getElementById('monthSelect');
-        if (monthSelect) monthSelect.innerHTML = '';
-        
+        if (monthSelect) {
+            monthSelect.innerHTML = '<option value="" disabled selected>Chưa có dữ liệu tháng</option>';
+        }
+
         const searchResult = document.getElementById('searchResult');
         if (searchResult) searchResult.innerHTML = '';
-        
+
         const summaryContainer = document.getElementById('summaryContainer');
         if (summaryContainer) summaryContainer.innerHTML = '';
+
+        const recentDaysContainer = document.getElementById('recentDaysData');
+        if (recentDaysContainer) recentDaysContainer.innerHTML = '';
     }
 
     // Show/hide loader
     showLoader(show = true) {
         const loader = document.getElementById('mainLoader');
         if (loader) {
-            loader.style.display = show ? 'block' : 'none';
+            loader.style.display = show ? 'flex' : 'none';
         }
     }
 
@@ -358,21 +542,26 @@ class UIManager {
 
     // Animate SVG Background
     animateSVGBackground() {
+        const prefersReducedMotion =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (window.innerWidth <= 768 || prefersReducedMotion) return;
+
         const c1 = document.getElementById('bg-c1');
         const c2 = document.getElementById('bg-c2');
         const e1 = document.getElementById('bg-e1');
-        
+
         if (!c1 || !c2 || !e1) return;
-        
+
         let t = 0;
         const loop = () => {
             t += 0.008;
             c1.setAttribute('cx', 400 + Math.sin(t) * 60);
-            c1.setAttribute('cy', 300 + Math.cos(t/2) * 40);
-            c2.setAttribute('cx', 1600 + Math.cos(t/1.5) * 80);
-            c2.setAttribute('cy', 800 + Math.sin(t/1.2) * 60);
-            e1.setAttribute('rx', 120 + Math.sin(t/1.3) * 18);
-            e1.setAttribute('ry', 60 + Math.cos(t/1.7) * 10);
+            c1.setAttribute('cy', 300 + Math.cos(t / 2) * 40);
+            c2.setAttribute('cx', 1600 + Math.cos(t / 1.5) * 80);
+            c2.setAttribute('cy', 800 + Math.sin(t / 1.2) * 60);
+            e1.setAttribute('rx', 120 + Math.sin(t / 1.3) * 18);
+            e1.setAttribute('ry', 60 + Math.cos(t / 1.7) * 10);
             requestAnimationFrame(loop);
         };
         loop();
@@ -381,173 +570,194 @@ class UIManager {
     // Cập nhật hiển thị thông tin chu kỳ thanh toán
     updateBillingCycleDisplay(billingInfo) {
         const billingCycleInfo = document.querySelector('.billing-cycle-info span');
-        if (billingCycleInfo) {
-            billingCycleInfo.textContent = billingInfo.description;
+        if (!billingCycleInfo) return;
+
+        if (!billingInfo) {
+            billingCycleInfo.textContent = 'Chu kỳ: Đầu tháng – cuối tháng';
+        } else if (billingInfo.description) {
+            billingCycleInfo.textContent = `Chu kỳ: ${billingInfo.description}`;
+        } else {
+            billingCycleInfo.textContent = 'Chu kỳ: Đầu tháng – cuối tháng';
         }
     }
 
     // Hiển thị modal cấu hình chu kỳ thanh toán
     showBillingCycleConfig(currentCycle, onSave) {
-        console.log('Creating billing cycle modal...');
-          const modal = document.createElement('div');
+        const safeCycle = currentCycle || { mode: 'calendar', description: 'Đầu tháng – cuối tháng', startDay: 1 };
+        const isCalendar = safeCycle.mode === 'calendar' || safeCycle.type === 'calendar' || !safeCycle.startDay;
+
+        const modal = document.createElement('div');
         modal.className = 'billing-cycle-modal';
         modal.innerHTML = `
             <div class="modal-content">
                 <div class="modal-header">
                     <h3><i class="fas fa-calendar-alt"></i> Cấu hình chu kỳ thanh toán</h3>
-                    <button class="close-btn" onclick="this.closest('.billing-cycle-modal').remove()">
+                    <button class="close-btn" type="button" aria-label="Đóng">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
                 <div class="modal-body">
                     <div class="billing-cycle-info">
-                        <p><strong>Hiện tại:</strong> ${currentCycle.description}</p>
+                        <p><strong>Hiện tại:</strong> ${this.escapeHtml(safeCycle.description || 'Đầu tháng – cuối tháng')}</p>
                     </div>
-                    
+
                     <div class="billing-cycle-options">
                         <label class="cycle-option">
-                            <input type="radio" name="cycleType" value="calendar" ${currentCycle.type === 'calendar' ? 'checked' : ''}>
+                            <input type="radio" name="cycleType" value="calendar" ${isCalendar ? 'checked' : ''}>
                             <div class="option-content">
                                 <h4>Theo tháng dương lịch</h4>
                                 <p>Từ đầu tháng (ngày 1) đến cuối tháng</p>
                             </div>
                         </label>
-                        
+
                         <label class="cycle-option">
-                            <input type="radio" name="cycleType" value="custom" ${currentCycle.type !== 'calendar' ? 'checked' : ''}>
+                            <input type="radio" name="cycleType" value="custom" ${!isCalendar ? 'checked' : ''}>
                             <div class="option-content">
                                 <h4>Theo chu kỳ thanh toán</h4>
                                 <p>Từ ngày cố định hàng tháng</p>
                                 <div class="start-day-input">
                                     <label for="startDay">Ngày bắt đầu chu kỳ:</label>
-                                    <select id="startDay" ${currentCycle.type === 'calendar' ? 'disabled' : ''}>
-                                        ${Array.from({length: 28}, (_, i) => i + 1).map(day => 
-                                            `<option value="${day}" ${currentCycle.startDay === day ? 'selected' : ''}>${day}</option>`
+                                    <select id="startDay" ${isCalendar ? 'disabled' : ''}>
+                                        ${Array.from({ length: 31 }, (_, i) => i + 1).map(day =>
+                                            `<option value="${day}" ${safeCycle.startDay === day ? 'selected' : ''}>${day}</option>`
                                         ).join('')}
                                     </select>
                                 </div>
                             </div>
                         </label>
                     </div>
-                    
+
                     <div class="billing-example">
                         <h4>Ví dụ:</h4>
                         <div id="exampleText">
-                            ${this.getBillingExampleText(currentCycle.type === 'calendar' ? 'calendar' : 'custom', currentCycle.startDay || 15)}
+                            ${this.getBillingExampleText(isCalendar ? 'calendar' : 'custom', safeCycle.startDay || 15)}
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button class="btn btn-secondary" onclick="this.closest('.billing-cycle-modal').remove()">Hủy</button>
-                    <button class="btn btn-primary" id="saveBillingCycle">Lưu cấu hình</button>
+                    <button class="btn btn-secondary cancel-btn" type="button">Hủy</button>
+                    <button class="btn btn-primary" type="button" id="saveBillingCycle">Lưu cấu hình</button>
                 </div>
             </div>
         `;
-        
+
         document.body.appendChild(modal);
-        console.log('Modal appended to body, modal visible?', modal.style.display !== 'none');
-        
+
+        const handleEscKey = (e) => {
+            if (e.key === 'Escape') {
+                closeModal();
+            }
+        };
+
+        const closeModal = () => {
+            modal.remove();
+            document.removeEventListener('keydown', handleEscKey);
+        };
+
+        document.addEventListener('keydown', handleEscKey);
+
+        const closeBtn = modal.querySelector('.close-btn');
+        if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+        const cancelBtn = modal.querySelector('.cancel-btn');
+        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
         // Event listeners cho modal
         const cycleTypeInputs = modal.querySelectorAll('input[name="cycleType"]');
         const startDaySelect = modal.querySelector('#startDay');
         const exampleText = modal.querySelector('#exampleText');
-        
+
         cycleTypeInputs.forEach(input => {
             input.addEventListener('change', (e) => {
                 const isCustom = e.target.value === 'custom';
                 startDaySelect.disabled = !isCustom;
-                exampleText.innerHTML = this.getBillingExampleText(e.target.value, parseInt(startDaySelect.value));
+                exampleText.innerHTML = this.getBillingExampleText(e.target.value, parseInt(startDaySelect.value, 10));
             });
         });
-        
+
         startDaySelect.addEventListener('change', (e) => {
             const cycleType = modal.querySelector('input[name="cycleType"]:checked').value;
-            exampleText.innerHTML = this.getBillingExampleText(cycleType, parseInt(e.target.value));
+            exampleText.innerHTML = this.getBillingExampleText(cycleType, parseInt(e.target.value, 10));
         });
-          // Close modal when clicking outside
+
+        // Close modal when clicking outside
         modal.addEventListener('click', (e) => {
             if (e.target === modal) {
-                console.log('Closing modal - clicked outside');
-                modal.remove();
+                closeModal();
             }
         });
-        
-        // Close modal with ESC key
-        const handleEscKey = (e) => {
-            if (e.key === 'Escape') {
-                console.log('Closing modal - ESC key pressed');
-                modal.remove();
-                document.removeEventListener('keydown', handleEscKey);
-            }
-        };
-        document.addEventListener('keydown', handleEscKey);
-        
+
         // Save button
         modal.querySelector('#saveBillingCycle').addEventListener('click', () => {
             const cycleType = modal.querySelector('input[name="cycleType"]:checked').value;
-            const startDay = parseInt(startDaySelect.value);
-            
-            console.log('Saving billing cycle:', { cycleType, startDay });
-            
+            const startDay = parseInt(startDaySelect.value, 10);
+
             onSave({
                 type: cycleType === 'calendar' ? 'calendar' : 'cycle',
                 startDay: cycleType === 'calendar' ? 1 : startDay
             });
-            
-            modal.remove();
-            document.removeEventListener('keydown', handleEscKey);
+
+            closeModal();
         });
-        
-        console.log('Modal setup complete');
     }
-    
+
     // Tạo text ví dụ cho chu kỳ thanh toán
     getBillingExampleText(type, startDay) {
         const today = new Date();
         const currentMonth = today.getMonth() + 1;
         const currentYear = today.getFullYear();
-        
-        if (type === 'calendar') {
+        const monthStr = String(currentMonth).padStart(2, '0');
+
+        const dayClamped = Math.max(1, Math.min(31, Number(startDay) || 1));
+        if (type === 'calendar' || dayClamped === 1) {
+            const lastDay = String(new Date(currentYear, currentMonth, 0).getDate()).padStart(2, '0');
             return `
                 <div class="example-item">
-                    <strong>Tháng ${currentMonth}/${currentYear}:</strong> 01/${currentMonth}/${currentYear} - ${new Date(currentYear, currentMonth, 0).getDate()}/${currentMonth}/${currentYear}
+                    <strong>Tháng ${monthStr}/${currentYear}:</strong> 01/${monthStr}/${currentYear} - ${lastDay}/${monthStr}/${currentYear}
                 </div>
-            `;        } else {
-            const startDate = new Date(currentYear, currentMonth - 1, startDay);
-            const endDate = new Date(currentYear, currentMonth, startDay - 1);
-            
-            return `
-                <div class="example-item">
-                    <strong>Chu kỳ tháng ${currentMonth}/${currentYear}:</strong> 
-                    ${startDate.getDate().toString().padStart(2, '0')}/${(startDate.getMonth() + 1).toString().padStart(2, '0')}/${startDate.getFullYear()} - 
-                    ${endDate.getDate().toString().padStart(2, '0')}/${(endDate.getMonth() + 1).toString().padStart(2, '0')}/${endDate.getFullYear()}
-                </div>
-                <div class="example-note">
-                    <i class="fas fa-info-circle"></i> Chu kỳ thanh toán từ ngày ${startDay} tháng hiện tại đến ngày ${startDay - 1} tháng tiếp theo
-                </div>
-            `;}
+            `;
+        }
+
+        const startLastDay = new Date(currentYear, currentMonth, 0).getDate();
+        const startDate = new Date(currentYear, currentMonth - 1, Math.min(dayClamped, startLastDay));
+        const nextMonthLastDay = new Date(currentYear, currentMonth + 1, 0).getDate();
+        const nextStart = new Date(currentYear, currentMonth, Math.min(dayClamped, nextMonthLastDay));
+        const endDate = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
+        const fmtDate = (d) =>
+            `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+        return `
+            <div class="example-item">
+                <strong>Chu kỳ tháng ${monthStr}/${currentYear}:</strong>
+                ${fmtDate(startDate)} - ${fmtDate(endDate)}
+            </div>
+            <div class="example-note">
+                <i class="fas fa-info-circle"></i> Chu kỳ thanh toán từ ngày ${startDate.getDate()} tháng này đến ngày ${endDate.getDate()} tháng tiếp theo
+            </div>
+        `;
     }
-    
+
     // Hiển thị toast notification
     showToast(message, type = 'success') {
-        // Remove existing toast if any
         const existingToast = document.querySelector('.toast-notification');
         if (existingToast) {
             existingToast.remove();
         }
-        
+
         const toast = document.createElement('div');
-        toast.className = `toast-notification toast-${type}`;
-        toast.innerHTML = `
-            <div class="toast-content">
-                <i class="fas ${type === 'success' ? 'fa-check-circle' : 'fa-exclamation-circle'}"></i>
-                <span>${message}</span>
-            </div>
-        `;
-        
+        toast.className = `toast-notification toast-${type === 'success' ? 'success' : 'error'}`;
+        const content = document.createElement('div');
+        content.className = 'toast-content';
+        const iconEl = document.createElement('i');
+        iconEl.className = `fas ${type === 'success' ? 'fa-check-circle' : 'fa-exclamation-circle'}`;
+        const msgEl = document.createElement('span');
+        msgEl.textContent = String(message ?? '');
+        content.appendChild(iconEl);
+        content.appendChild(msgEl);
+        toast.appendChild(content);
+
         document.body.appendChild(toast);
-        
-        // Auto remove after 3 seconds
+
         setTimeout(() => {
             toast.remove();
         }, 3000);
@@ -568,20 +778,19 @@ class UIManager {
             return;
         }
 
-        // Hiển thị mỗi ngày trong danh sách
         recentData.forEach(day => {
-            const consumption = day["Điện tiêu thụ (kWh)"];
-            
-            // Format date nicely
-            const date = new Date(day.Ngày.split('-').reverse().join('-'));
-            const formattedDate = date.toLocaleDateString('vi-VN', {
-                day: '2-digit',
-                month: '2-digit',
-                year: 'numeric'
-            });
-            
-            // Xác định class dựa trên mức tiêu thụ
-            let consumptionClass, icon;
+            const consumption = Number(day["Điện tiêu thụ (kWh)"]) || 0;
+            const date = this.parseVNDateSafe(day.Ngày);
+            const formattedDate = date
+                ? date.toLocaleDateString('vi-VN', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric'
+                })
+                : (day.Ngày || '-');
+
+            let consumptionClass;
+            let icon;
             if (consumption > 10) {
                 consumptionClass = 'consumption-high';
                 icon = '🔥';
@@ -595,18 +804,31 @@ class UIManager {
                 consumptionClass = 'consumption-zero';
                 icon = '🕯️';
             }
-            
+
             const dayElement = document.createElement('div');
             dayElement.className = 'recent-day-item';
-            dayElement.innerHTML = `
-                <span class="date"><span class="icon">${icon}</span>${formattedDate}</span>
-                <span class="consumption ${consumptionClass}">${consumption.toFixed(2)} kWh</span>
-            `;
-            
+
+            const dateSpan = document.createElement('span');
+            dateSpan.className = 'date';
+            const iconSpan = document.createElement('span');
+            iconSpan.className = 'icon';
+            iconSpan.textContent = icon;
+            dateSpan.appendChild(iconSpan);
+            const textNode = document.createElement('span');
+            textNode.textContent = formattedDate;
+            dateSpan.appendChild(textNode);
+
+            const consSpan = document.createElement('span');
+            consSpan.className = `consumption ${consumptionClass}`;
+            consSpan.textContent = `${this.formatKwh(consumption, 2)} kWh`;
+
+            dayElement.appendChild(dateSpan);
+            dayElement.appendChild(consSpan);
+
             recentDaysContainer.appendChild(dayElement);
         });
     }
-    
+
     // Kiểm tra localStorage có khả dụng không
     isLocalStorageAvailable() {
         try {
@@ -622,7 +844,6 @@ class UIManager {
     // Detect if running inside Home Assistant frontend
     isHomeAssistantEnv() {
         try {
-            // Heuristic: running in iframe and URL contains 'lovelace' or 'home-assistant' or 'hass'
             const inIframe = window.parent && window.parent !== window;
             const url = window.location.href;
             return (

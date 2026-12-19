@@ -21,7 +21,14 @@ from .const import (
 from .npc_api import EVNAPI
 from .coordinator import EVNDataUpdateCoordinator
 from .tariff_store import async_load_tariff_data
-from .views import EVNStaticView, EVNPingView, EVNOptionsView, EVNMonthlyDataView, EVNDailyDataView
+from .views import (
+    EVNStaticView,
+    EVNPingView,
+    EVNOptionsView,
+    EVNMonthlyDataView,
+    EVNCurrentPeriodView,
+    EVNDailyDataView,
+)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _LOGGER = logging.getLogger(__name__)
@@ -79,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.http.register_view(EVNPingView(hass))
         hass.http.register_view(EVNOptionsView(hass))
         hass.http.register_view(EVNMonthlyDataView(hass))
+        hass.http.register_view(EVNCurrentPeriodView(hass))
         hass.http.register_view(EVNDailyDataView(hass))
         hass.data.setdefault(DOMAIN, {})["api_registered"] = True
         _LOGGER.info("Registered NPC API endpoints and WebUI at %s", webui_path)

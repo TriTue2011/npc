@@ -39,7 +39,7 @@ body, .content {
 }
 
 /* Đảm bảo các thành phần chính nằm trên SVG */
-.content, .loader, .card, .account-avatar, #mainLoader {
+.content, .loader, .card, .account-avatar {
     position: relative;
     z-index: 2;
 }
@@ -47,7 +47,7 @@ body, .content {
 /* Responsive summary bar (mobile) */
 #summaryBar {
     box-shadow: 0 -2px 16px #0005;
-    font-size: 0.8rem;
+    font-size: 0.875rem;
 }
 
 /* Toast Notifications */
@@ -139,114 +139,279 @@ body, .content {
     transition: max-height 0.4s cubic-bezier(.4,2,.6,1);
 }
 
-/* Filter/segment control responsive fix: always horizontal, scrollable on mobile */
+/* Chart toolbar & filter segment */
+.chart-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .filter-segment {
     display: flex;
     flex-direction: row;
-    gap: 0.5rem;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    gap: 6px;
 }
 
-.filter-segment::-webkit-scrollbar {
-    display: none;
-}
-
-.filter-segment .btn {
+.filter-segment .btn,
+.filter-segment .filter-btn,
+#toggleDetailTable {
     white-space: nowrap;
-    min-width: 70px;
+    min-height: 44px;
+    font-size: 0.875rem;
+    padding: 8px 12px;
     flex: 0 0 auto;
 }
 
-/* Filter segment responsive */
-.filter-segment {
-    display: flex;
-    gap: 4px;
-    flex-wrap: nowrap;
+.filter-btn.active {
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 2px rgba(233, 97, 171, 0.65);
+    filter: brightness(1.12);
+    font-weight: 700;
 }
 
-.filter-segment .filter-btn {
-    white-space: nowrap;
-    min-width: 0;
-    flex-shrink: 1;
+[data-theme="minimal-light"] .filter-btn.active,
+[data-theme="glassmorphism"] .filter-btn.active,
+[data-theme="neubrutalism"] .filter-btn.active,
+[data-theme="golden-hour"] .filter-btn.active {
+    border-color: #1f2937;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.55);
 }
 
-/* Mobile optimizations */
-@media (max-width: 640px) {
-    .filter-segment .filter-btn {
-        font-size: 9px !important;
-        padding: 3px 6px !important;
-    }
-    
-    #toggleDetailTable {
-        font-size: 9px !important;
-        padding: 3px 6px !important;
-        white-space: nowrap;
-    }
-      #billingCycleBtn {
-        font-size: 9px !important;
-        padding: 3px 6px !important;
-    }
-    
-    #toggleMode {
-        font-size: 9px !important;
-        padding: 3px 6px !important;
-    }    /* Make summary labels even smaller on mobile */
-    .summary-label {
-        font-size: 0.7rem !important; /* 11.2px trên mobile */
-    }
-    
-    /* Make summary values smaller on mobile too */
-    .summary-value {
-        font-size: 0.7rem !important; /* 11.2px trên mobile */
-    }
-      /* Make summary units smaller on mobile too */
-    .summary-unit {
-        font-size: 0.7rem !important; /* 11.2px trên mobile */
-    }
-    
-    /* Mobile optimization for summary inline */
-    .summary-stat-inline {
-        font-size: 0.7rem !important;
-        gap: 3px;
-    }
-    
-    .summary-stat-inline span {
-        font-size: 0.7rem !important;
-    }
-    
-    .min-value i,
-    .max-value i {
-        font-size: 0.55rem !important;
-    }
-    
-    .space-y-1 .flex.items-center.justify-between.text-sm .flex.items-center.gap-1 span:last-child {
-        font-size: 0.7rem !important; /* 11.2px on mobile */
-    }
-    
-    .space-y-1 .text-sm .flex .gap-1 span:not(.fas) {
-        font-size: 0.7rem !important;
-    }
+/* Header billing cycle info pill */
+.billing-cycle-info {
+    font-size: 0.875rem;
+    line-height: 1.35;
+    color: inherit;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="minimal-light"] .billing-cycle-info,
+[data-theme="glassmorphism"] .billing-cycle-info,
+[data-theme="neubrutalism"] .billing-cycle-info,
+[data-theme="golden-hour"] .billing-cycle-info,
+.light-mode .billing-cycle-info {
+    background: rgba(0, 0, 0, 0.06);
+    border-color: rgba(0, 0, 0, 0.18);
+    color: inherit;
 }
 
 /* Header buttons container styling */
 .header-buttons-container {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     width: 100%;
+    align-items: stretch;
 }
 
-@media (max-width: 640px) {
+.header-buttons-container .billing-cycle-info {
+    flex: 1 1 100%;
+    min-width: 0;
+    font-size: 0.875rem;
+    min-height: 40px;
+}
+
+.header-buttons-container #billingCycleBtn,
+.header-buttons-container .theme-select-wrap {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 180px;
+    min-height: 44px;
+    font-size: 0.875rem;
+}
+
+.header-buttons-container #billingCycleBtn {
+    width: auto;
+    margin: 0;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    padding: 8px 12px;
+}
+
+.header-buttons-container #billingCycleBtn span,
+#billingCycleBtn span {
+    display: inline !important;
+}
+
+.header-buttons-container .theme-select-wrap {
+    display: flex;
+    align-items: stretch;
+}
+
+.header-buttons-container .theme-select-wrap select {
+    width: 100%;
+    min-height: 44px;
+    font-size: 0.875rem;
+}
+
+@media (min-width: 768px) {
     .header-buttons-container {
-        gap: 4px;
+        flex-wrap: nowrap;
+        align-items: center;
+        width: auto;
     }
-    
-    .header-buttons-container button {
-        flex: 1;
-        min-width: 0; /* Allow buttons to shrink */
-        white-space: nowrap;
+
+    .header-buttons-container .billing-cycle-info,
+    .header-buttons-container #billingCycleBtn,
+    .header-buttons-container .theme-select-wrap {
+        flex: 0 0 auto;
+        min-width: 0;
+        min-height: 40px;
     }
+
+    .header-buttons-container .theme-select-wrap select {
+        width: auto;
+        min-height: 40px;
+    }
+}
+
+/* Status Banner */
+.status-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(30, 41, 59, 0.92);
+    color: #f1f5f9;
+}
+
+.status-banner.hidden {
+    display: none;
+}
+
+.status-banner.error {
+    background: rgba(153, 27, 27, 0.35);
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #fee2e2;
+}
+
+.status-banner.info {
+    background: rgba(30, 64, 175, 0.3);
+    border-color: rgba(96, 165, 250, 0.5);
+    color: #dbeafe;
+}
+
+.status-banner-content {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.status-retry-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.status-retry-btn.hidden {
+    display: none !important;
+}
+
+[data-theme="minimal-light"] .status-banner.error,
+[data-theme="glassmorphism"] .status-banner.error,
+[data-theme="neubrutalism"] .status-banner.error,
+[data-theme="golden-hour"] .status-banner.error,
+.light-mode .status-banner.error {
+    background: #fee2e2;
+    border-color: #ef4444;
+    color: #7f1d1d;
+}
+
+[data-theme="minimal-light"] .status-banner.info,
+[data-theme="glassmorphism"] .status-banner.info,
+[data-theme="neubrutalism"] .status-banner.info,
+[data-theme="golden-hour"] .status-banner.info,
+.light-mode .status-banner.info {
+    background: #dbeafe;
+    border-color: #3b82f6;
+    color: #1e3a8a;
+}
+
+/* Fixed top-center loader overlay */
+.loader-overlay {
+    position: fixed;
+    top: 12px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    z-index: 1200;
+    pointer-events: none;
+    padding: 0 12px;
+}
+
+.loader-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-radius: 9999px;
+    background: rgba(17, 24, 39, 0.92);
+    border: 1px solid rgba(233, 97, 171, 0.5);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+    color: #f8fafc;
+    font-size: 0.875rem;
+    font-weight: 500;
+    backdrop-filter: blur(8px);
+}
+
+.loader-spinner {
+    width: 18px;
+    height: 18px;
+    border: 2.5px solid rgba(255, 255, 255, 0.25);
+    border-top-color: #e961ab;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    flex-shrink: 0;
+}
+
+/* Empty states for charts and summary */
+.chart-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+    font-size: 0.9375rem;
+    color: #cbd5e1;
+}
+
+.chart-empty.hidden {
+    display: none;
+}
+
+[data-theme="minimal-light"] .chart-empty,
+[data-theme="glassmorphism"] .chart-empty,
+[data-theme="neubrutalism"] .chart-empty,
+[data-theme="golden-hour"] .chart-empty,
+.light-mode .chart-empty {
+    color: inherit;
+    opacity: 0.8;
+}
+
+.summary-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 16px;
+    font-size: 0.875rem;
+    color: inherit;
+    opacity: 0.85;
 }
 
 /* Billing Cycle Modal */
@@ -295,11 +460,16 @@ body, .content {
     background: none;
     border: none;
     color: #888;
-    font-size: 1rem;
+    font-size: 1.25rem;
     cursor: pointer;
     padding: 4px;
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border-radius: 50%;
-    transition: all 0.3s;
+    transition: all 0.2s;
 }
 
 .billing-cycle-modal .close-btn:hover {
@@ -503,353 +673,226 @@ body.light-mode .modal-footer {
     border-top: 1px solid #eee;
 }
 
-/* Summary Month Cards - Exact style from old design */
-#summaryContainer .summary-month-card {
+/* Summary Month Cards */
+#summaryContainer .summary-month-card,
+.summary-month-card {
     background: rgba(76, 76, 95, 0.4);
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 8px;
-    padding: 6px;
-    font-size: 0.75rem;
-    line-height: 1.3;
+    padding: 10px 12px;
+    font-size: 0.875rem;
+    line-height: 1.45;
     backdrop-filter: blur(8px);
     min-width: 0;
     width: 100%;
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
 
-#summaryContainer .summary-month-card h4 {
-    font-size: 0.85rem;
-    margin-bottom: 4px;
+[data-theme="minimal-light"] #summaryContainer .summary-month-card,
+[data-theme="glassmorphism"] #summaryContainer .summary-month-card,
+[data-theme="neubrutalism"] #summaryContainer .summary-month-card,
+[data-theme="golden-hour"] #summaryContainer .summary-month-card,
+.light-mode #summaryContainer .summary-month-card {
+    background: rgba(0, 0, 0, 0.04);
+    border-color: rgba(0, 0, 0, 0.14);
+}
+
+.summary-month-card:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(233, 97, 171, 0.35);
+    transform: translateY(-1px);
+}
+
+#summaryContainer .summary-month-card h4,
+.summary-month-card h4 {
+    font-size: 1rem;
+    margin: 0 0 6px 0;
     font-weight: 600;
     color: #e961ab;
     text-align: left;
 }
 
-#summaryContainer .summary-month-card .summary-stat {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 3px;
-    font-size: 0.7rem;
-    white-space: nowrap;
-    flex-wrap: nowrap;
-    overflow: hidden;
-}
-
-#summaryContainer .summary-month-card .summary-stat span {
-    flex-shrink: 0;
-    white-space: nowrap;
-}
-
-#summaryContainer .summary-month-card .summary-value {
-    font-weight: 600;
-    color: #fff;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-#summaryContainer .summary-month-card .summary-change {
-    font-size: 0.65rem;
-    margin-top: 4px;
-    font-weight: 500;
-}
-
-#summaryContainer .summary-month-card .summary-change.positive {
-    color: #4ade80;
-}
-
-#summaryContainer .summary-month-card .summary-change.negative {
-    color: #f87171;
-}
-
-#summaryContainer .summary-month-card .summary-change.neutral {
-    color: #fbbf24;
-}
-
-.summary-month-card {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
-    padding: 6px;
-    transition: all 0.3s ease;
-}
-
-.summary-month-card:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(233, 97, 171, 0.3);
-    transform: translateY(-1px);
-}
-
-.summary-month-card h4 {
-    margin: 0 0 4px 0;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: #e961ab;
-}
-
+#summaryContainer .summary-month-card .summary-stat,
 .summary-stat {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
     margin: 3px 0;
-    font-size: 0.75rem;
-    white-space: nowrap;
-    flex-wrap: nowrap;
+    font-size: 0.875rem;
+    white-space: normal;
+}
+
+#summaryContainer .summary-month-card .summary-value {
+    font-weight: 600;
+    color: inherit;
 }
 
 .summary-stat span:first-child {
     display: flex;
     align-items: center;
-    flex-shrink: 0;
-    white-space: nowrap;
     gap: 4px;
 }
 
 .summary-stat span:last-child {
-    font-size: 0.7rem;
-    opacity: 0.8;
+    font-size: 0.875rem;
+    opacity: 0.9;
 }
 
 .summary-stat-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
     margin: 4px 0;
-    font-size: 0.7rem;
-    gap: 8px;
+    font-size: 0.875rem;
+    gap: 4px 10px;
 }
 
 .summary-stat-row span {
-    flex: 1;
-    text-align: center;
-    padding: 2px;
+    min-width: 0;
+    padding: 0;
 }
 
-.summary-change {
+.summary-avg-row {
+    font-size: 0.875rem;
+    margin-top: 2px;
+    opacity: 0.92;
+}
+
+.summary-change,
+#summaryContainer .summary-month-card .summary-change {
     margin-top: 6px;
-    padding: 3px 6px;
-    border-radius: 4px;
-    font-size: 0.7rem;
-    text-align: center;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    text-align: left;
     font-weight: 500;
 }
 
-.summary-change.positive {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
-    border: 1px solid rgba(239, 68, 68, 0.2);
+/* Tăng tiêu thụ = đỏ, giảm tiêu thụ = xanh */
+.summary-change.positive,
+#summaryContainer .summary-month-card .summary-change.positive {
+    background: rgba(248, 113, 113, 0.14);
+    color: #f87171;
+    border: 1px solid rgba(248, 113, 113, 0.35);
 }
 
-.summary-change.negative {
-    background: rgba(34, 197, 94, 0.1);
-    color: #22c55e;
-    border: 1px solid rgba(34, 197, 94, 0.2);
+.summary-change.negative,
+#summaryContainer .summary-month-card .summary-change.negative {
+    background: rgba(74, 222, 128, 0.14);
+    color: #4ade80;
+    border: 1px solid rgba(74, 222, 128, 0.35);
 }
 
-.summary-change.neutral {
-    background: rgba(156, 163, 175, 0.1);
-    color: #9ca3af;
-    border: 1px solid rgba(156, 163, 175, 0.2);
+.summary-change.neutral,
+#summaryContainer .summary-month-card .summary-change.neutral {
+    background: rgba(251, 191, 36, 0.12);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.3);
 }
 
-/* Button size adjustments - make smaller text */
-.filter-btn {
-    font-size: 10px !important;
-    padding: 4px 8px !important;
+/* Đảm bảo tương phản rõ trên các theme sáng */
+[data-theme="minimal-light"] #summaryContainer .summary-month-card .summary-change.positive,
+[data-theme="glassmorphism"] #summaryContainer .summary-month-card .summary-change.positive,
+[data-theme="neubrutalism"] #summaryContainer .summary-month-card .summary-change.positive,
+[data-theme="golden-hour"] #summaryContainer .summary-month-card .summary-change.positive,
+.light-mode #summaryContainer .summary-month-card .summary-change.positive {
+    background: rgba(220, 38, 38, 0.12);
+    color: #991b1b;
+    border-color: rgba(185, 28, 28, 0.4);
 }
 
-#toggleDetailTable {
-    font-size: 10px !important;
-    padding: 4px 8px !important;
+[data-theme="minimal-light"] #summaryContainer .summary-month-card .summary-change.negative,
+[data-theme="glassmorphism"] #summaryContainer .summary-month-card .summary-change.negative,
+[data-theme="neubrutalism"] #summaryContainer .summary-month-card .summary-change.negative,
+[data-theme="golden-hour"] #summaryContainer .summary-month-card .summary-change.negative,
+.light-mode #summaryContainer .summary-month-card .summary-change.negative {
+    background: rgba(22, 163, 74, 0.12);
+    color: #166534;
+    border-color: rgba(21, 128, 61, 0.4);
 }
 
-#billingCycleBtn {
-    font-size: 10px !important;
-    padding: 4px 8px !important;
+[data-theme="minimal-light"] #summaryContainer .summary-month-card .summary-change.neutral,
+[data-theme="glassmorphism"] #summaryContainer .summary-month-card .summary-change.neutral,
+[data-theme="neubrutalism"] #summaryContainer .summary-month-card .summary-change.neutral,
+[data-theme="golden-hour"] #summaryContainer .summary-month-card .summary-change.neutral,
+.light-mode #summaryContainer .summary-month-card .summary-change.neutral {
+    background: rgba(217, 119, 6, 0.14);
+    color: #78350f;
+    border-color: rgba(180, 83, 9, 0.4);
 }
 
+/* Button size defaults */
+.filter-btn,
+#toggleDetailTable,
+#billingCycleBtn,
 #toggleMode {
-    font-size: 10px !important;
-    padding: 4px 8px !important;
+    font-size: 0.875rem;
 }
 
-/* Summary stats labels - make them smaller */
+/* Summary stats typography (>= 14px) */
 .summary-label {
-    font-size: 0.75rem !important; /* 12px thay vì 14px */
+    font-size: 0.875rem;
 }
 
-/* Summary values (numbers) - make them same size as labels */
 .summary-value {
-    font-size: 0.75rem !important; /* 12px thay vì 14px */
-    font-weight: 600; /* Giữ bold để nổi bật */
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 
-/* Summary units (VND, kWh) - make them smaller too */
 .summary-unit {
-    font-size: 0.75rem !important; /* 12px thay vì 14px */
-    opacity: 0.8; /* Làm mờ 1 chút để tạo hierarchy */
-}
-
-/* Target the exact spans containing the labels */
-.space-y-1 .flex.items-center.justify-between.text-sm .flex.items-center.gap-1 span:last-child {
-    font-size: 0.75rem !important;
-}
-
-/* Alternative targeting - more specific */
-.space-y-1 .text-sm .flex .gap-1 span:not(.fas) {
-    font-size: 0.75rem !important;
-}
-
-/* Mobile optimization for summary labels */
-@media (max-width: 640px) {
-    .summary-stats-label {
-        font-size: 0.65rem !important; /* 10.4px */
-    }
-    
-    .space-y-1 .flex .text-sm span {
-        font-size: 0.65rem !important;
-    }
-    
-    .space-y-1 .flex .text-sm .flex span {
-        font-size: 0.65rem !important;
-    }
+    font-size: 0.875rem;
+    opacity: 0.85;
 }
 
 /* Summary stats inline layout for monthly cards */
 .summary-stat-inline {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 4px;
-    font-size: 0.75rem;
-    margin-bottom: 2px;
-    white-space: nowrap;
-    flex-wrap: nowrap;
+    font-size: 0.875rem;
+    margin-bottom: 3px;
 }
 
 .summary-stat-inline i {
-    width: 12px;
-    font-size: 0.7rem;
+    width: 14px;
+    font-size: 0.875rem;
     flex-shrink: 0;
 }
 
 .summary-stat-inline span {
-    font-size: 0.75rem;
-    white-space: nowrap;
-    flex-shrink: 0;
+    font-size: 0.875rem;
 }
 
 .summary-stat-inline strong {
     font-weight: 600;
-    white-space: nowrap;
-    flex-shrink: 0;
 }
 
 /* Min/Max values with icons and colors */
-.min-value {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-}
-
+.min-value,
 .max-value {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 3px;
+    font-size: 0.875rem;
 }
 
 .min-value i,
 .max-value i {
-    font-size: 0.6rem;
-    margin-left: 2px; /* Khoảng cách nhỏ giữa text "Min:" và icon */
-    margin-right: 1px; /* Khoảng cách nhỏ giữa icon và số */
-}
-
-/* Mobile optimization for summary inline */
-@media (max-width: 640px) {
-    .summary-stat-inline {
-        font-size: 0.7rem !important;
-        gap: 3px;
-        white-space: nowrap;
-        flex-wrap: nowrap;
-        overflow: hidden;
-    }
-    
-    .summary-stat-inline span {
-        font-size: 0.7rem !important;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-    
-    .summary-stat-inline strong {
-        font-size: 0.7rem !important;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-    
-    .summary-stat-inline i {
-        font-size: 0.55rem !important;
-        flex-shrink: 0;
-    }
-    
-    .min-value i,
-    .max-value i {
-        font-size: 0.55rem !important;
-    }
-    
-    .space-y-1 .flex.items-center.justify-between.text-sm .flex.items-center.gap-1 span:last-child {
-        font-size: 0.7rem !important; /* 11.2px on mobile */
-    }
-    
-    .space-y-1 .text-sm .flex .gap-1 span:not(.fas) {
-        font-size: 0.7rem !important;
-    }
-}
-
-/* Force inline display for all text elements in summary cards - prevent wrapping */
-#summaryContainer .summary-month-card * {
-    white-space: nowrap !important;
-}
-
-#summaryContainer .summary-month-card .summary-stat-inline {
-    display: flex !important;
-    align-items: center !important;
-    white-space: nowrap !important;
-    flex-wrap: nowrap !important;
-    overflow: visible !important;
-    min-width: max-content !important;
-}
-
-#summaryContainer .summary-month-card .summary-stat-inline span,
-#summaryContainer .summary-month-card .summary-stat-inline strong {
-    display: inline !important;
-    white-space: nowrap !important;
-    flex-shrink: 0 !important;
+    font-size: 0.75rem;
+    margin-left: 2px;
+    margin-right: 1px;
 }
 
 /* Make sure container has enough space */
 #summaryContainer {
-    gap: 4px;
+    gap: 8px;
     overflow: visible;
-}
-
-/* Ensure grid cells don't constrain content */
-@media (max-width: 768px) {
-    #summaryContainer .summary-month-card {
-        min-width: max-content;
-        width: auto;
-        overflow: visible;
-    }
-    
-    #summaryContainer .summary-month-card .summary-stat-inline {
-        min-width: max-content;
-        width: auto;
-        font-size: 0.65rem !important;
-        gap: 2px;
-    }
-    
-    #summaryContainer .summary-month-card .summary-stat-inline span,
-    #summaryContainer .summary-month-card .summary-stat-inline strong {
-        font-size: 0.65rem !important;
-    }
 }
 
 /* Statistics Section */
@@ -893,77 +936,33 @@ body.light-mode .modal-footer {
 }
 
 /* Responsive design for statistics */
-@media (max-width: 768px) {
-    #tableStats .grid {
-        grid-template-columns: 1fr 1fr 1fr; /* 3 cột ngang trên mobile */
-        gap: 4px; /* Giảm khoảng cách */
-    }
-    
+@media (max-width: 640px) {
     #tableStats {
-        font-size: 0.65rem; /* Font nhỏ hơn */
-        padding: 6px; /* Padding nhỏ hơn */
+        font-size: 0.875rem !important;
+        padding: 8px !important;
     }
-    
-    #tableStats h4 {
-        font-size: 0.7rem; /* Header nhỏ hơn */
-        margin-bottom: 4px; /* Margin nhỏ hơn */
-    }
-    
-    #tableStats .space-y-1 > div {
-        margin-bottom: 1px; /* Khoảng cách giữa các dòng nhỏ hơn */
-    }
-    
-    /* Padding cho các card stats trên mobile */
-    #tableStats .bg-blue-900,
-    #tableStats .bg-green-900,
-    #tableStats .bg-red-900 {
-        padding: 8px; /* Padding nhỏ hơn cho mobile */
-    }
-    
-    /* Icon nhỏ hơn trên mobile */
-    #tableStats h4 i {
-        font-size: 0.6rem;
-        margin-right: 4px;
-    }
-    
-    /* Text overflow và wrap cho mobile */
-    #tableStats .space-y-1 > div {
-        overflow-wrap: break-word;
-        word-break: break-all;
-    }
-}
 
-/* Responsive design for very small screens (small mobile) */
-@media (max-width: 480px) {
     #tableStats .grid {
-        grid-template-columns: 1fr 1fr 1fr; /* Vẫn giữ 3 cột */
-        gap: 2px; /* Giảm gap còn 2px */
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
     }
-    
-    #tableStats {
-        font-size: 0.6rem; /* Font còn nhỏ hơn */
-        padding: 4px; /* Padding còn nhỏ hơn */
-    }
-    
+
     #tableStats h4 {
-        font-size: 0.65rem; /* Header còn nhỏ hơn */
-        margin-bottom: 2px; /* Margin rất nhỏ */
+        font-size: 0.9375rem !important;
+        margin-bottom: 4px !important;
     }
-    
+
     #tableStats .bg-blue-900,
     #tableStats .bg-green-900,
     #tableStats .bg-red-900 {
-        padding: 6px; /* Padding rất nhỏ */
+        padding: 8px 10px !important;
     }
-    
-    #tableStats h4 i {
-        font-size: 0.55rem; /* Icon rất nhỏ */
-        margin-right: 2px;
-    }
-    
-    /* Giấu một số text dài trên mobile nhỏ */
-    #tableStats .space-y-1 > div strong {
-        font-size: 0.55rem;
+
+    #tableStats .space-y-1 > div {
+        margin-bottom: 2px;
+        overflow-wrap: break-word;
+        word-break: normal;
+        white-space: normal !important;
     }
 }
 
@@ -1023,9 +1022,11 @@ body.light-mode .modal-footer {
     color: #999;
     cursor: pointer;
     padding: 0;
-    width: 32px;
-    height: 32px;
-    display: flex;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 50%;
@@ -1136,16 +1137,20 @@ body.light-mode .modal-footer {
     }
     
     .modal-table {
-        font-size: 0.75rem;
+        font-size: 0.875rem;
+    }
+
+    #detailTable {
+        min-width: 480px;
     }
     
     .modal-table thead th,
     .modal-table tbody td {
-        padding: 8px 4px;
+        padding: 8px 6px;
     }
     
     #tableStats {
-        font-size: 0.75rem;
+        font-size: 0.875rem;
         padding: 8px;
     }
 }
@@ -1453,14 +1458,9 @@ body.light-mode .modal-footer {
     color: #ffffff;
 }
 
-/* Enhanced theme transitions and animations */
-* {
-    transition: background-color 0.6s ease, color 0.6s ease, border-color 0.6s ease !important;
-}
-
-/* Smooth transitions for all elements */
-.card, .btn, select, input, table, th, td {
-    transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1) !important;
+/* Lightweight transitions for interactive elements */
+.card, .btn, select, input {
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 /* Theme-specific hover effects */
@@ -1811,8 +1811,9 @@ body.light-mode .modal-footer {
 @media (max-width: 768px) {
     [data-theme] select,
     [data-theme] input[type="date"] {
-        font-size: 0.75rem;
-        padding: 4px 8px;
+        font-size: 0.875rem;
+        padding: 8px 10px;
+        min-height: 44px;
     }
 }
 
@@ -2446,9 +2447,12 @@ select option {
 
 .date-inputs input[type="date"] {
     flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 0.875rem;
     border-width: 1px;
     border-style: solid;
-    transition: all 0.3s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 /* Styling for recent days data display */
@@ -2457,8 +2461,8 @@ select option {
 }
 
 .recent-days-list {
-    font-size: 0.85rem;
-    max-height: 150px;
+    font-size: 0.875rem;
+    max-height: 180px;
     overflow-y: auto;
     scrollbar-width: thin;
 }
@@ -2481,6 +2485,7 @@ select option {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 6px 8px;
     margin-bottom: 4px;
     border-radius: 6px;
@@ -2492,7 +2497,7 @@ select option {
 }
 
 .recent-day-item .date {
-    color: #e0e0e0;
+    color: inherit;
 }
 
 .recent-day-item .consumption {
@@ -2542,77 +2547,7 @@ select option {
     border-top-color: #e61cf840;
 }
 
-@media (max-width: 640px) {
-  #billingCycleBtn, #configBtn {
-    font-size: 10px !important;
-    padding: 1px 4px !important;
-    height: 30px !important;
-    min-height: 24px !important;
-    max-height: 30px !important;
-    line-height: 22px !important;
-    min-width: 30px !important;
-    max-width: 90px;
-    border-radius: 4px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  #billingCycleBtn span, #configBtn span {
-    display: none;
-  }
-  #billingCycleBtn i, #configBtn i {
-    display: inline-block;
-    font-size: 20px !important;
-    margin-right: 0;
-    line-height: 1;
-  }
-}
-@media (min-width: 641px) {
-  #billingCycleBtn span, #configBtn span {
+#billingCycleBtn span,
+#configBtn span {
     display: inline;
-  }
-}
-
-@media (max-width: 600px) {
-  .summary-stat-row {
-    gap: 2px;
-    font-size: 0.65rem;
-    margin: 2px 0;
-    padding: 0;
-    flex-wrap: nowrap;
-  }
-  .summary-stat-row span {
-    padding: 0 1px;
-    min-width: 0;
-    font-size: 0.55rem;
-    text-overflow: ellipsis;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-}
-@media (max-width: 600px) {
-  #tableStats .grid {
-    gap: 2px !important;
-  }
-  #tableStats .bg-blue-900,
-  #tableStats .bg-green-900,
-  #tableStats .bg-red-900 {
-    padding: 6px !important;
-  }
-  #tableStats h4 {
-    font-size: 0.85rem !important;
-    margin-bottom: 4px !important;
-  }
-  #tableStats .text-xs,
-  #tableStats div,
-  #tableStats strong,
-  #tableStats span {
-    font-size: 0.65rem !important;
-    line-height: 1.1 !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    white-space: nowrap !important;
-    text-overflow: ellipsis !important;
-    overflow: hidden !important;
-  }
 }
