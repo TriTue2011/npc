@@ -58,7 +58,8 @@
           "ngaydauky": "Select billing cycle start day (usually day 1-28)"
         },
         "description": "### 📋 Account Information\n\nEnter customer ID and billing cycle start day."
-      },      "auto": {
+      },
+      "auto": {
         "title": "🤖 Automatic Setup",
         "data": {
           "username": "🆔 EVN Customer Code",
@@ -79,7 +80,8 @@
         "data_description": {
           "username": "Enter your customer code from EVN electricity bill",
           "ngaydauky": "Select billing cycle start day (usually day 1-28)"
-        },        "description": "### ✏️ Manual Setup\n\n📝 **Enter EVN Customer Code**\n🔍 **Format**: Must start with P or S, minimum 11 characters\n💫 **Smart Preview**: Data will show after validation succeeds\n\n**Enter information:**"
+        },
+        "description": "### ✏️ Manual Setup\n\n📝 **Enter EVN Customer Code**\n🔍 **Format**: Must start with P or S, minimum 11 characters\n💫 **Smart Preview**: Data will show after validation succeeds\n\n**Enter information:**"
       },
       "preview_auto": {
         "title": "📊 Data Preview - Auto Mode",
@@ -148,12 +150,12 @@
       },
       "bieu_gia": {
         "title": "💰 Edit Tariff",
-        "description": "Select a tariff type to view or update its current rates.",
+        "description": "Step 1/2: pick a tariff and press **Submit** — step 2 opens the price, VAT and effective-date fields.",
         "data": {
           "ma_loai_gia": "💡 Tariff Type"
         },
         "data_description": {
-          "ma_loai_gia": "Shows current active rates; previous history is archived automatically on update"
+          "ma_loai_gia": "Old prices are kept automatically for billing periods spanning the change date"
         }
       },
       "bieu_gia_sua": {

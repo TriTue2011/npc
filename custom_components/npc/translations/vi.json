@@ -58,7 +58,8 @@
           "ngaydauky": "Chọn ngày bắt đầu chu kỳ thanh toán (thường là ngày 1-28)"
         },
         "description": "### 📋 Thông tin tài khoản\n\nNhập mã khách hàng và ngày đầu kỳ thanh toán."
-      },      "auto": {
+      },
+      "auto": {
         "title": "🤖 Thiết lập Tự Động",
         "data": {
           "username": "🆔 Mã khách hàng EVN",
@@ -79,7 +80,8 @@
         "data_description": {
           "username": "Nhập mã khách hàng ghi trên hóa đơn điện của bạn",
           "ngaydauky": "Chọn ngày bắt đầu chu kỳ thanh toán (thường là ngày 1-28)"
-        },        "description": "### ✏️ Thiết lập Thủ Công\n\n📝 **Nhập mã khách hàng EVN**\n🔍 **Format**: Bắt đầu bằng P hoặc S, tối thiểu 11 ký tự\n💫 **Smart Preview**: Dữ liệu sẽ hiển thị sau khi validation thành công\n\n**Nhập thông tin:**"
+        },
+        "description": "### ✏️ Thiết lập Thủ Công\n\n📝 **Nhập mã khách hàng EVN**\n🔍 **Format**: Bắt đầu bằng P hoặc S, tối thiểu 11 ký tự\n💫 **Smart Preview**: Dữ liệu sẽ hiển thị sau khi validation thành công\n\n**Nhập thông tin:**"
       },
       "preview_auto": {
         "title": "📊 Preview - Auto Mode",
@@ -94,7 +96,7 @@
         "description": "{preview_info}"
       },
       "preview_manual": {
-        "title": "📊 Preview - Manual Mode", 
+        "title": "📊 Preview - Manual Mode",
         "data": {
           "confirm": "✅ Xác nhận tạo sensor",
           "back": "🔙 Quay lại chỉnh sửa"
@@ -148,12 +150,12 @@
       },
       "bieu_gia": {
         "title": "💰 Chỉnh sửa biểu giá",
-        "description": "Chọn loại giá điện cần xem hoặc cập nhật giá hiện hành.",
+        "description": "Bước 1/2: chọn loại giá rồi bấm **Gửi đi** — bước 2 mở ô sửa giá, thuế GTGT (VAT) và ngày áp dụng.",
         "data": {
           "ma_loai_gia": "💡 Loại giá điện"
         },
         "data_description": {
-          "ma_loai_gia": "Hiển thị giá hiện hành của từng loại; lịch sử cũ được tự động lưu khi cập nhật"
+          "ma_loai_gia": "Giá cũ tự được giữ lại để tính đúng kỳ vắt qua ngày đổi giá"
         }
       },
       "bieu_gia_sua": {
