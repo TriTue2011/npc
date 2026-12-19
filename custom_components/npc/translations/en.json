@@ -160,7 +160,7 @@
       },
       "bieu_gia_sua": {
         "title": "✏️ Update Tariff",
-        "description": "**Tariff:** {ten_loai}\n**Type:** {kieu_label}\n**Current:** {hien_hanh}\n\nEnter new rates and effective date; previous tariff history is kept automatically.",
+        "description": "**Tariff:** {ten_loai}\n**Type:** {kieu_label}\n**Current:** {hien_hanh}\n\nEdit prices/VAT and submit. Change the effective date only when EVN issues a new tariff.",
         "data": {
           "ten": "🏷️ Tariff Name",
           "bac_text": "📊 Tiers (upper limit:price)",
@@ -180,7 +180,7 @@
           "gia_cd": "Peak unit price, excl. VAT (leave blank to use normal rate)",
           "don_gia": "Single flat unit price, excl. VAT (> 0)",
           "thue_phan_tram": "VAT percentage from 0 to 100 (default 8)",
-          "ngay_ap_dung": "Effective start date for the new rates (YYYY-MM-DD, DD-MM-YYYY, or DD/MM/YYYY)",
+          "ngay_ap_dung": "Keep the date = edit the current tariff. A different date = add a new tariff from that date; the old one is kept for earlier periods (YYYY-MM-DD, DD-MM-YYYY or DD/MM/YYYY)",
           "xoa_loai_gia": "Enable to delete this custom tariff; meters using it will fall back to Residential"
         }
       },

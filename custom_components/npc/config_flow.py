@@ -751,6 +751,9 @@ class EVNOptionsFlowHandler(config_entries.OptionsFlow):
             return await self.async_step_bieu_gia()
 
         pb_ht = lay_phien_ban_hien_hanh(loai_cfg)
+        # Ngày mặc định = ngày áp dụng của biểu đang dùng: giữ nguyên ngày là sửa đúng biểu đó
+        # (cap_nhat_loai_gia thay phiên bản cùng tu_ngay); đổi sang ngày khác mới thêm biểu mới.
+        ngay_ht = pb_ht.get("tu_ngay") or date.today().isoformat()
         kieu = loai_cfg["kieu"]
         la_mac_dinh = bool(loai_cfg.get("mac_dinh", False))
         errors: dict[str, str] = {}
@@ -827,14 +830,14 @@ class EVNOptionsFlowHandler(config_entries.OptionsFlow):
                 "thue_phan_tram",
                 self._thue_sang_phan_tram(pb_ht.get("thue", THUE_GTGT_MAC_DINH)),
             )
-            defaults.setdefault("ngay_ap_dung", date.today().isoformat())
+            defaults.setdefault("ngay_ap_dung", ngay_ht)
         else:
             defaults = {
                 "ten": loai_cfg["ten"],
                 "thue_phan_tram": self._thue_sang_phan_tram(
                     pb_ht.get("thue", THUE_GTGT_MAC_DINH)
                 ),
-                "ngay_ap_dung": date.today().isoformat(),
+                "ngay_ap_dung": ngay_ht,
             }
             if kieu == KIEU_BAC_THANG:
                 defaults["bac_text"] = format_chuoi_bac_thang(pb_ht.get("bac") or [])
