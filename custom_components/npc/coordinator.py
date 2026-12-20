@@ -36,6 +36,8 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
         )
         self.api = api
         self.customer_id = customer_id
+        # Kết quả parse detail theo id tin: tin ngừng điện không đổi nội dung, khỏi gọi lại mỗi chu kỳ.
+        self._detail_cache: Dict[str, Dict] = {}
         self.ngaydauky = ngaydauky
         self.data: Dict[str, Any] = {}
 
@@ -766,17 +768,22 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
             seen += 1
             record = self._parse_outage_notification(summary)
             if record is None:
-                _LOGGER.warning(
+                _LOGGER.debug(
                     "npc detail fallback: summary khong ra ngay/gio, goi detail "
                     "cho notification id=%s",
                     note.get("id"),
                 )
-                record = await self._parse_notification_detail(note)
+                nid = note.get("id")
+                record = self._detail_cache.get(nid) if nid else None
+                if record is None:
+                    record = await self._parse_notification_detail(note)
+                    if record and nid:
+                        self._detail_cache[nid] = record
             if record:
-                records.append(record)
+                records.append(dict(record))
 
         if seen:
-            _LOGGER.warning(
+            _LOGGER.debug(
                 "npc lich cat dien: da xu ly %d thong bao ngung dien, luu %d lich",
                 seen, len(records),
             )
@@ -866,7 +873,7 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
         không ghi mã KH/tên/địa chỉ. Dùng để xác định body thật chứa gì và
         nội dung đầy đủ nằm ở trường nào.
         """
-        _LOGGER.warning(
+        _LOGGER.debug(
             "npc detail chan doan: id=%s dai_body=%d dai_text=%d so_tu=%d "
             "tu=%s cap_dien=%s ngay=%s date_dash=%s date_slash=%s "
             "time_colon=%s time_h=%s",
@@ -896,7 +903,7 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
             if dai_nhat:
                 k, v = dai_nhat
                 co_ngay = re.search(r"\d{1,2}[-/]\d{1,2}[-/]\d{4}", v)
-                _LOGGER.warning(
+                _LOGGER.debug(
                     "npc detail chan doan: id=%s truong_khac=%s dai=%d "
                     "co_ngay=%s",
                     notif_id,
@@ -936,7 +943,7 @@ class EVNDataUpdateCoordinator(DataUpdateCoordinator):
             text = self._html_sang_text(body)
             record = self._parse_outage_notification(text)
             if record:
-                _LOGGER.warning(
+                _LOGGER.debug(
                     "npc detail: id=%s parse OK ngay=%s tu %s den %s (truong %s)",
                     notif_id,
                     record["NGAY_BAT_DAU"],

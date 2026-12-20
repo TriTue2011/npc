@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.5 (2026-12-20)
+
+- Bớt nhật ký: các dòng chẩn đoán lịch cắt điện (`npc detail ...`, `npc lich cat dien ...`) chuyển từ WARNING xuống DEBUG; lỗi thật vẫn là WARNING.
+- Nhớ kết quả đọc chi tiết tin ngừng điện theo id tin, không gọi lại API chi tiết cho cùng tin ở mỗi chu kỳ cập nhật.
+
 ## 2026.12.4 (2026-12-19)
 
 - Cải thiện giao diện **EVN Monitor (WebUI) trên điện thoại** (360–414px, chế độ tối và các chủ đề sáng):

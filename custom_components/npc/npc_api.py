@@ -1295,12 +1295,12 @@ class EVNAPI:
             payload = data["data"]
             co_body = (isinstance(payload, dict) and "body" in payload) or isinstance(payload, str)
             data_keys = sorted(payload.keys()) if isinstance(payload, dict) else []
-            _LOGGER.warning(
+            _LOGGER.debug(
                 "npc detail: HTTP %s, keys=%s, data type=%s, co body=%s, data keys=%s",
                 status, keys, type(payload).__name__, co_body, data_keys,
             )
             return payload
-        _LOGGER.warning(
+        _LOGGER.debug(
             "npc detail: HTTP %s, keys=%s, khong co wrapper data, dung toan bo JSON",
             status, keys,
         )
@@ -1350,7 +1350,7 @@ class EVNAPI:
 
             async with session.get(url, headers=headers, ssl=False) as resp:
                 if resp.status == 401:
-                    _LOGGER.warning(
+                    _LOGGER.debug(
                         "npc detail: HTTP 401, dang nhap lai va thu lai 1 lan"
                     )
                     if await self.login():
